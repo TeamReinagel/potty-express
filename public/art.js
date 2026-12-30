@@ -1,3 +1,4 @@
+import { prize } from './play.js';
 // All artwork is drawn here as inline SVG. Sizes come from CSS.
 const wheel = (x, r = 9, y = 71) => `<g class="wheel" style="transform-origin:${x}px ${y}px"><circle cx="${x}" cy="${y}" r="${r}" fill="#22304f"/><circle cx="${x}" cy="${y}" r="${r * 0.55}" fill="#c9d3dd"/><path d="M${x - r * 0.55} ${y}h${r * 1.1}M${x} ${y - r * 0.55}v${r * 1.1}" stroke="#22304f" stroke-width="2"/></g>`;
 const svg = (w, h, body, cls = '') => `<svg viewBox="0 0 ${w} ${h}" class="${cls}" aria-hidden="true" focusable="false">${body}</svg>`;
@@ -30,7 +31,14 @@ export const cars = {
   try: () => svg(84, 82, base + `<path d="M42 25l5.500 10.500 11.500 1.500-8.500 8 2 11.500L42 51l-10.500 5.500 2-11.500-8.500-8 11.500-1.500z" fill="#ffc533" stroke="#fff" stroke-width="2"/><path d="M9 56V45M75 56V45" stroke="#93481a" stroke-width="5"/>`),
   dry: () => svg(84, 82, base + `<rect x="8" y="26" width="68" height="30" rx="4" fill="#2f7d4f"/><rect x="4" y="21" width="76" height="7" rx="3" fill="#1f5a37"/><rect x="15" y="33" width="14" height="12" rx="2" fill="#dff1fb"/><rect x="35" y="33" width="14" height="12" rx="2" fill="#dff1fb"/><rect x="55" y="33" width="14" height="12" rx="2" fill="#dff1fb"/>`),
 };
+cars.wash = () => svg(84, 82, base + `<path d="M12 34h60l-5 22H17z" fill="#7fc4ea"/><g fill="#fff" stroke="#4f8fc6" stroke-width="2.500"><circle cx="26" cy="28" r="9"/><circle cx="43" cy="22" r="11"/><circle cx="60" cy="29" r="8"/></g>`);
+const crateBody = '<rect x="0" y="0" width="60" height="44" rx="3" fill="#c98f4e"/><path d="M0 11h60M0 33h60" stroke="#93622d" stroke-width="3"/><path d="M0 0h60v44H0z" fill="none" stroke="#93622d" stroke-width="5" stroke-linejoin="round"/>';
+const mark = '<path d="M24 17q0-8 7-8t7 7q0 5-7 8v4" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="31" cy="36" r="3" fill="#fff"/>';
+cars.crate = () => svg(84, 82, base + `<g transform="translate(12 12)">${crateBody}${mark}</g>`);
+cars.flat = () => svg(84, 82, base + '<path d="M9 56V44M75 56V44" stroke="#93481a" stroke-width="5"/>');
+export const crate = svg(76, 60, `<g transform="translate(8 8)">${crateBody}${mark}</g>`);
 export const icon = {
+  wash: svg(32, 32, '<g fill="#dff1fb" stroke="#1f6fb2" stroke-width="2.500"><circle cx="12" cy="19" r="8"/><circle cx="22" cy="12" r="6"/><circle cx="24" cy="24" r="4"/></g>'),
   pee: svg(32, 32, dropAt(16, 17, 1.25, '#c98500')),
   poop: svg(32, 32, pile(16, 17, .92)),
   both: svg(32, 32, dropAt(9, 16, .85, '#c98500') + pile(21, 19, .66)),
@@ -52,16 +60,15 @@ export const steps = [
   ['Pants down', svg(200, 180, `<path d="M58 34h84l10 116h-40l-12-66-12 66H48z" fill="${S}" stroke="${N}" stroke-width="5" stroke-linejoin="round"/><path d="M57 50h86" stroke="${N}" stroke-width="5"/><path d="M24 66v64m-13-15 13 16 13-16M176 66v64m-13-15 13 16 13-16" fill="none" stroke="${C}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`)],
   ['Sit on the potty', svg(200, 180, potty)],
   ['Let it go', svg(200, 180, potty + dropAt(100, 64, 1.7, C) + `<path d="M22 60q10-10 0-22M178 60q-10-10 0-22" fill="none" stroke="${S}" stroke-width="7" stroke-linecap="round"/>`)],
-  ['Wipe', svg(200, 180, `<path d="M86 46h66v98l-11-9-11 9-11-9-11 9-11-9-11 9z" fill="#fff" stroke="${N}" stroke-width="5" stroke-linejoin="round"/><ellipse cx="86" cy="78" rx="32" ry="32" fill="#fff" stroke="${N}" stroke-width="5"/><ellipse cx="86" cy="78" rx="11" ry="11" fill="${C}" stroke="${N}" stroke-width="5"/><path d="M98 112h42" stroke="${S}" stroke-width="4" stroke-dasharray="6 8"/>`)],
+  ['Train wash', svg(200, 180, `<path d="M86 46h66v98l-11-9-11 9-11-9-11 9-11-9-11 9z" fill="#fff" stroke="${N}" stroke-width="5" stroke-linejoin="round"/><ellipse cx="86" cy="78" rx="32" ry="32" fill="#fff" stroke="${N}" stroke-width="5"/><ellipse cx="86" cy="78" rx="11" ry="11" fill="${C}" stroke="${N}" stroke-width="5"/><path d="M98 112h42" stroke="${S}" stroke-width="4" stroke-dasharray="6 8"/>`)],
   ['Flush', svg(200, 180, potty + `<path d="M138 54h20" stroke="${N}" stroke-width="9" stroke-linecap="round"/><path d="M80 66a21 12 0 1 1 21 12m-6-9 6 9-9 7" fill="none" stroke="${S}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`)],
   ['Wash hands', svg(200, 180, `<path d="M40 44h72q24 0 24 24v8h-22v-8H40z" fill="#c9d3dd" stroke="${N}" stroke-width="5" stroke-linejoin="round"/><path d="M68 44V28m-17 0h34" stroke="${N}" stroke-width="8" stroke-linecap="round"/><path d="M125 84v24" stroke="${S}" stroke-width="12" stroke-linecap="round"/><path d="M60 132q32-26 62-14 28 0 36 16-22 24-54 22-28 0-44-24z" fill="#f2c79b" stroke="${N}" stroke-width="5" stroke-linejoin="round"/><g fill="#fff" stroke="${S}" stroke-width="4"><circle cx="86" cy="112" r="11"/><circle cx="160" cy="112" r="9"/><circle cx="66" cy="96" r="7"/></g>`)],
 ];
-export const land = `<svg class="land" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true"><path class="h1" d="M0 70Q70 20 150 58T300 44t100 22v54H0z"/><path class="h2" d="M0 92q90-36 190-10t210-8v46H0z"/></svg>`;
 
-/** The day's train: engine in front, newest car at the back. */
+/** The day's train: engine in front, newest car at the back. A car is a kind of cargo, 'crate', or { item } once a surprise is found. */
 export function train(color, list, label) {
   const n = list.length, w = n <= 3 ? 74 : n <= 5 ? 54 : 44;
-  return `<div class="train" style="--w:${w}px" role="img" aria-label="${label}"><div class="eng">${engine(color)}<i class="puff"></i><i class="puff p2"></i></div>${list.map((c) => `<div class="car">${cars[c]()}</div>`).join('')}</div>`;
+  return `<div class="train" style="--w:${w}px" role="img" aria-label="${label}"><div class="eng">${engine(color)}<i class="puff"></i><i class="puff p2"></i></div>${list.map((c) => (c.item ? `<div class="car">${cars.flat()}<span class="load">${prize(c.item).e}</span></div>` : `<div class="car ${c === 'crate' ? 'wiggle' : ''}">${cars[c]()}</div>`)).join('')}</div>`;
 }
 export const cheerArt = {
   toot: svg(80, 80, `<rect x="10" y="30" width="44" height="20" rx="10" fill="#ffc533" stroke="${N}" stroke-width="4"/><circle cx="24" cy="40" r="4" fill="${N}"/><path d="M36 30v-9h9v9" fill="#d32f2f" stroke="${N}" stroke-width="4" stroke-linejoin="round"/><path d="M60 28l9-7M62 40h11M60 52l9 7" stroke="${S}" stroke-width="5" stroke-linecap="round"/>`),

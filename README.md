@@ -4,6 +4,9 @@ A train-themed potty training tracker for phones. Every potty trip adds a car to
 
 - **Today**: one-tap logging, a potty timer shown as a departure board, undo and trip details
 - **Rewards**: tickets, an editable reward route, badges
+- **Mystery cargo**: every trip earns a crate to tap open, a collection to fill, and now and then a real-life treat
+- **Daily places**: the scenery changes each day and stays a secret until the first trip
+- **Train wash**: a mud-tapping game for the child to play while being wiped
 - **Ride**: a six-step picture guide for the child, with a 20-second hand washing countdown
 - **Progress**: daily chart, accidents by time of day, usual gap between pees, full logbook
 - **Follow link**: a view-only page for family and friends, who can send encouragement back
@@ -23,7 +26,7 @@ The follow link is separate from caregiver sharing. A family phone publishes a s
 `core.js`) under its own random code; the link can read that summary and send a cheer, and nothing else
 (`netlify/lib/follow.mts`). Cheers wait on the server until a family phone collects them.
 
-`core.js` is the data logic, `art.js` the drawings, `app.js` the interface.
+`core.js` is the data logic, `play.js` the surprises and scenery, `art.js` the drawings, `app.js` the interface.
 
 ## Develop
 

@@ -1,6 +1,6 @@
 // Network first, so updates arrive right away; the saved copy is used when offline.
-const CACHE = 'potty-express-3';
-const FILES = ['/', '/styles.css', '/app.js', '/core.js', '/art.js', '/follow.html', '/follow.js', '/manifest.webmanifest', '/icon-192.png', '/fonts/overpass-latin-wght-normal.woff2', '/fonts/bungee-latin-400-normal.woff2'];
+const CACHE = 'potty-express-4';
+const FILES = ['/', '/styles.css', '/app.js', '/core.js', '/art.js', '/play.js', '/follow.html', '/follow.js', '/manifest.webmanifest', '/icon-192.png', '/fonts/overpass-latin-wght-normal.woff2', '/fonts/bungee-latin-400-normal.woff2'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

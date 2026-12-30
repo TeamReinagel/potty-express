@@ -1,6 +1,7 @@
 // The page family and friends see. It only knows the view code, so it can only look and cheer.
 import { cleanSnapshot, isCode, CHEERS } from './core.js';
-import { engine, land, train, cheerArt } from './art.js';
+import { engine, train, cheerArt } from './art.js';
+import { scene, placeName, prize } from './play.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -26,7 +27,7 @@ function status() {
   const today = Date.now() < snap.dayEnd, trips = snap.week[snap.week.length - 1]?.potty || 0;
   const when = today ? 'today' : `on ${new Date(snap.day).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}`;
   return `<p class="big-line">${trips ? `${plural(trips, 'potty trip')} ${when}` : `No potty trips ${today ? 'yet today' : when}`}</p>
-    ${snap.last ? `<p class="lede">Latest car: ${DID[snap.last.car]} at ${clock(snap.last.t)}.</p>` : ''}${today ? '' : '<p class="lede">Nothing newer has been logged yet.</p>'}`;
+    ${snap.last ? `<p class="lede">Latest car: ${DID[snap.last.car]} at ${clock(snap.last.t)}.</p>` : ''}${snap.place ? `<p class="lede">The train ${today ? 'is visiting' : 'visited'} ${placeName(snap.place)}${snap.items.some(Boolean) ? ` with ${[...new Set(snap.items.filter(Boolean))].slice(-3).map((i) => prize(i).label).join(', ')} on board` : ''}.</p>` : ''}${today ? '' : '<p class="lede">Nothing newer has been logged yet.</p>'}`;
 }
 function week() {
   const max = Math.max(4, ...snap.week.map((d) => d.potty)), acc = snap.week.reduce((n, d) => n + d.acc, 0);
@@ -48,7 +49,8 @@ function draw() {
   // The form is kept between updates so nobody loses a half-typed message.
   if (!$('#live')) $('#view').innerHTML = '<div id="live"></div><div class="wrap"><div id="status"></div><div id="send"></div><div id="info"></div><p class="fine" id="note"></p></div>';
   document.title = `${snap.name}'s Potty Express`;
-  $('#live').innerHTML = `<section class="scene">${land}<header class="sign"><div class="plate"><h1>${esc(snap.name)}</h1></div></header><div class="rail"><div id="train">${train(snap.engine, snap.cars, `${esc(snap.name)}'s train with ${plural(snap.cars.length, 'car')}`)}</div></div></section>`;
+  const here = scene(snap.place), ride = snap.cars.map((c, i) => (snap.items[i] ? { item: snap.items[i] } : c));
+  $('#live').innerHTML = `<section class="scene" style="${here.style}">${here.art}<header class="sign"><div class="plate"><h1>${esc(snap.name)}</h1></div></header><div class="rail"><div id="train">${train(snap.engine, ride, `${esc(snap.name)}'s train with ${plural(snap.cars.length, 'car')}`)}</div></div></section>`;
   $('#status').innerHTML = status(); $('#info').innerHTML = info();
   if (!snap.cheers) $('#send').innerHTML = ''; else if (!$('#send').innerHTML) $('#send').innerHTML = form();
   note();

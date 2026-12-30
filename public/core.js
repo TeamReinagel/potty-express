@@ -1,6 +1,7 @@
 // Pure data logic: no DOM, no storage. Tested in tests/core.test.mjs.
+import { prize, placeFor, PLACES, DEFAULT_TREATS } from './play.js';
 export const HOUR = 3600e3, DAY = 86400e3;
-export const KINDS = ['potty', 'try', 'accident', 'dry'];
+export const KINDS = ['potty', 'try', 'accident', 'dry', 'wash'];
 export const ENGINES = ['red', 'blue', 'green', 'purple'];
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
@@ -25,12 +26,16 @@ const cleaners = {
     interval: num(k.interval, 10, 240, 60), dueAt: num(k.dueAt, 0, 1e14, 0), dueSet: num(k.dueSet, 0, 1e14, 0),
     ready: Array.isArray(k.ready) ? k.ready.filter((n) => Number.isInteger(n) && n >= 0 && n < 20).slice(0, 20) : [],
     made: num(k.made, 0, 1e14, 0), wake: Math.round(num(k.wake, 0, 23, 7)), bed: Math.round(num(k.bed, 1, 24, 20)),
+    treats: Array.isArray(k.treats) ? k.treats.map((t) => str(t, 80).trim()).filter(Boolean).slice(0, 30) : DEFAULT_TREATS,
+    odds: pick(k.odds, ['off', 'some', 'often'], 'some'),
   }),
   events: (e) => ({
     kid: okId(e.kid) ? e.kid : '', t: num(e.t, 0, 1e14, 0), kind: pick(e.kind, KINDS, 'try'),
     pee: !!e.pee, poop: !!e.poop, ctx: pick(e.ctx, ['awake', 'nap', 'night'], 'awake'),
     where: pick(e.where, ['potty', 'toilet', 'out'], ''), self: !!e.self,
     stool: pick(e.stool, ['hard', 'soft', 'loose'], ''), note: str(e.note, 300),
+    // A surprise crate: box means it earned one, prize is set once it has been opened.
+    box: !!e.box, prize: prize(e.prize) ? e.prize : '', treat: str(e.treat, 80),
   }),
   stops: (s) => ({
     kid: okId(s.kid) ? s.kid : '', at: Math.round(num(s.at, 1, 9999, 10)),
@@ -86,7 +91,7 @@ export const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() 
 
 /** When the next potty stop is due, or 0 if nothing is scheduled. */
 export function dueAt(kid, evs, now) {
-  const sits = evs.filter((e) => e.kind !== 'dry' && e.t <= now);
+  const sits = evs.filter((e) => e.kind !== 'dry' && e.kind !== 'wash' && e.t <= now);
   const last = sits[sits.length - 1];
   const due = last && last.t > kid.dueSet ? last.t + kid.interval * 60e3 : kid.dueAt;
   return due && now - due < 3 * HOUR ? due : 0; // long overdue means bedtime or a break
@@ -168,6 +173,8 @@ export function badges(evs, now) {
     ['All clear', 'A day with 3 potty trips and no accidents', best >= 1],
     ['Three clear', '3 clear days in a row', best >= 3],
     ['Week clear', '7 clear days in a row', best >= 7],
+    ['Brave wash', 'Finished a train wash', evs.some((e) => e.kind === 'wash')],
+    ['Collector', 'Found 10 different cargo surprises', new Set(evs.map((e) => e.prize).filter(Boolean)).size >= 10],
     ['25 trips', '25 potty trips', potty.length >= 25],
     ['100 trips', '100 potty trips', potty.length >= 100],
     ['250 trips', '250 potty trips', potty.length >= 250],
@@ -196,10 +203,10 @@ export const cheersFor = (s, kid) => live(s.cheers).filter((c) => c.kid === kid)
  */
 export function snapshot(kid, evs, stops, opts, now) {
   const week = days(evs, 7, now), day = week[6], total = totalTickets(evs), next = stops.find((s) => s.at > total);
-  const good = day.list.filter((e) => e.kind !== 'accident'), last = good[good.length - 1];
+  const good = day.list.filter((e) => e.kind !== 'accident' && e.kind !== 'wash'), last = good[good.length - 1];
   return {
     name: kid.name, engine: kid.engine, day: day.start + 12 * HOUR, dayEnd: addDays(day.start, 1),
-    cars: good.slice(-40).map(carOf), last: last ? { t: last.t, car: carOf(last) } : null,
+    cars: good.slice(-40).map(carOf), items: good.slice(-40).map((e) => e.prize), place: good.length ? placeFor(day.start) : '', last: last ? { t: last.t, car: carOf(last) } : null,
     week: week.map((d) => ({ d: d.start + 12 * HOUR, potty: d.potty, ...(opts.accidents && { acc: d.accidents }) })),
     potty: evs.filter((e) => e.kind === 'potty').length, tickets: total,
     next: next ? { name: next.name, reward: next.reward, at: next.at } : null,
@@ -214,7 +221,8 @@ export function cleanSnapshot(r) {
   const n = (v) => Math.round(num(v, 0, 1e6, 0)), t = (v) => num(v, 0, 1e14, 0);
   return {
     name: str(o.name, 30) || 'Kiddo', engine: pick(o.engine, ENGINES, 'red'), day: t(o.day), dayEnd: t(o.dayEnd),
-    cars: list(o.cars).filter((c) => CARS.includes(c)).slice(-40),
+    cars: list(o.cars).filter((c) => CARS.includes(c)).slice(-40), items: list(o.items).slice(-40).map((i) => (prize(i) ? i : '')),
+    place: PLACES.includes(o.place) ? o.place : '',
     last: o.last && CARS.includes(o.last.car) ? { t: t(o.last.t), car: o.last.car } : null,
     week: list(o.week).slice(-7).map((d) => ({ d: t(d?.d), potty: n(d?.potty), acc: n(d?.acc) })),
     potty: n(o.potty), tickets: n(o.tickets),

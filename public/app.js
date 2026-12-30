@@ -1,5 +1,6 @@
 import * as C from './core.js';
-import { engine, icon, navIcon, steps, land, train, cheerArt } from './art.js';
+import { engine, icon, navIcon, steps, crate, train, cheerArt } from './art.js';
+import * as P from './play.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -44,8 +45,8 @@ const span = (ms) => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.fl
 const localInput = (t) => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const what = (e) => (e.pee && e.poop ? 'Pee and poop' : e.poop ? 'Poop' : e.pee ? 'Pee' : '');
 const carOf = C.carOf;
-const title = (e) => ({ potty: `${what(e) || 'Went'} in the potty`, try: 'Sat and tried', accident: `Accident${what(e) ? `: ${what(e).toLowerCase()}` : ''}`, dry: e.ctx === 'nap' ? 'Dry after nap' : e.ctx === 'night' ? 'Dry all night' : 'Dry pants check' })[e.kind];
-const detail = (e) => [e.self && 'Asked to go', e.kind === 'accident' && e.ctx !== 'awake' && (e.ctx === 'nap' ? 'During nap' : 'Overnight'), { potty: 'Little potty', toilet: 'Big toilet', out: 'Away from home' }[e.where], { hard: 'Hard poop', soft: 'Soft poop', loose: 'Loose poop' }[e.stool], e.note].filter(Boolean).join(', ');
+const title = (e) => ({ potty: `${what(e) || 'Went'} in the potty`, try: 'Sat and tried', accident: `Accident${what(e) ? `: ${what(e).toLowerCase()}` : ''}`, wash: 'Train wash', dry: e.ctx === 'nap' ? 'Dry after nap' : e.ctx === 'night' ? 'Dry all night' : 'Dry pants check' })[e.kind];
+const detail = (e) => [e.prize && `Found ${P.prize(e.prize).label}`, e.treat && `Special delivery: ${e.treat}`, e.self && 'Asked to go', e.kind === 'accident' && e.ctx !== 'awake' && (e.ctx === 'nap' ? 'During nap' : 'Overnight'), { potty: 'Little potty', toilet: 'Big toilet', out: 'Away from home' }[e.where], { hard: 'Hard poop', soft: 'Soft poop', loose: 'Loose poop' }[e.stool], e.note].filter(Boolean).join(', ');
 
 /* ---------- sound ---------- */
 let audio;
@@ -81,11 +82,16 @@ function nextStop() {
 function today() {
   const k = kid(), now = Date.now(), all = evs(), day = C.days(all, 1, now)[0], g = nextStop();
   const lastAcc = [...all].reverse().find((e) => e.kind === 'accident');
-  return `<section class="scene">${land}
+  const good = day.list.filter((e) => e.kind !== 'accident'), place = good.length ? P.placeFor(day.start) : '', here = P.scene(place), last = all[all.length - 1];
+  const needsWash = last && last.poop && now - last.t < 20 * 60e3 && now >= last.t;
+  return `<section class="scene" style="${here.style}">${here.art}
       <header class="sign"><button data-act="kids" aria-label="${esc(k.name)}, switch or edit child"><h1>${esc(k.name)}</h1></button></header>
-      <div class="rail"><div id="train">${train(k.engine, day.list.filter((e) => e.kind !== 'accident').map(carOf), `${esc(k.name)}'s train with ${plural(day.list.length - day.accidents, 'car')}`)}</div></div></section>
+      <div class="rail"><div id="train">${train(k.engine, good.map((e) => (e.prize ? { item: e.prize } : e.box ? 'crate' : carOf(e))), `${esc(k.name)}'s train with ${plural(day.list.length - day.accidents, 'car')}`)}</div></div></section>
     <div class="wrap">
-      <p class="lede">${day.potty ? `${plural(day.potty, 'potty trip')} today` : 'No potty trips yet today'}${day.accidents ? `, ${plural(day.accidents, 'accident')}` : ''}.${lastAcc && !day.accidents ? ` ${span(now - lastAcc.t)} since the last accident.` : ''}${!day.list.length ? ' Every trip adds a car to the train.' : ''}</p>
+      <p class="lede">${day.potty ? `${plural(day.potty, 'potty trip')} today` : 'No potty trips yet today'}${day.accidents ? `, ${plural(day.accidents, 'accident')}` : ''}.${lastAcc && !day.accidents ? ` ${span(now - lastAcc.t)} since the last accident.` : ''}</p>
+      <p class="where">${place ? `Today's stop: <b>${P.placeName(place)}</b>` : '<b>Where is the train going today?</b> Sit on the potty to find out.'}</p>
+      ${needsWash ? `<button class="mail washcard" data-act="washopen"><span class="cart">${icon.wash}</span><span class="txt"><b>Time for a train wash</b><small>${esc(k.name)} washes the train while you clean up</small></span></button>` : ''}
+      ${crateCard()}
       ${mailCard()}
       <section class="board" aria-label="Potty timer" id="board">${board()}</section>
       ${!phone.push && !phone.nopush ? '<div class="ask"><button data-act="gopush">Get a notification at potty time</button><button data-act="nopush">Not now</button></div>' : ''}
@@ -122,9 +128,10 @@ function rewards() {
   const b = C.badges(evs(), Date.now());
   const pos = `<li class="here"><span class="mini">${engine(kid().engine)}</span><b>${plural(g.total, 'ticket')}</b></li>`;
   return `<div class="wrap top"><h1>Reward route</h1>
-    <p class="lede">Pee, trying and staying dry earn 1 ticket. Poop earns 2. Asking to go adds 1 more. Accidents never take tickets away.</p>
+    <p class="lede">Pee, trying, staying dry and a train wash earn 1 ticket. Poop earns 2. Asking to go adds 1 more. Accidents never take tickets away.</p>
     <ol class="route">${g.stops.map((s, i) => `${i === here ? pos : ''}<li class="${s.at <= g.total ? 'done' : ''}"><i class="dot"></i><button class="stopname" data-act="stopedit" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.reward)}</small></button>${s.at <= g.total ? (s.claimed ? '<span class="tag">Given</span>' : `<button class="give" data-act="give" data-id="${esc(s.id)}">Give reward</button>`) : `<span class="need">${s.at}</span>`}</li>`).join('')}${here === g.stops.length ? pos : ''}</ol>
     <button class="btn" data-act="stopedit">Add a stop</button>
+    ${cargoHtml()}
     ${cheers().length ? `<h2>Encouragement</h2><ul class="cheers">${cheers().map((c) => `<li><button data-act="cheer" data-id="${esc(c.id)}"><span class="cart">${cheerArt[c.kind]}</span><span class="txt"><b>${esc(c.from)}${c.seen ? '' : ' (new)'}</b><small>${esc(c.msg || C.CHEERS[c.kind])}</small></span><time>${new Date(c.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time></button></li>`).join('')}</ul>` : ''}
     <h2>Conductor badges</h2><p class="lede">${b.filter((x) => x.got).length} of ${b.length} earned.</p>
     <ul class="badges">${b.map((x) => `<li class="${x.got ? 'got' : ''}"><b>${x.name}</b><small>${x.how}</small><span class="sr">${x.got ? 'Earned' : 'Not yet'}</span></li>`).join('')}</ul></div>`;
@@ -193,7 +200,7 @@ function followHtml() {
     <p class="fine" id="follownote">${esc(followNote || 'Updates by itself after you log a trip.')}</p>
     <button class="btn danger" data-act="followoff">Turn off this link</button>`
   : `<p>Give grandparents and friends a view-only page for ${name}. It updates by itself when you log a trip, and they can send encouragement back.</p>
-    <p class="fine">They see ${name}'s first name, today's trips (pee, poop, tries and dry checks), the latest trip's time, this week's totals, tickets, badges and the next reward. Notes and poop type are never shared, and accident counts stay hidden unless you turn them on.</p>
+    <p class="fine">They see ${name}'s first name, today's trips (pee, poop, tries and dry checks) and surprises, the latest trip's time, this week's totals, tickets, badges and the next reward. Notes and poop type are never shared, and accident counts stay hidden unless you turn them on.</p>
     <button class="btn main" data-act="followon">Create a follow link</button>`}`;
 }
 function cheerSheet(id) {
@@ -252,10 +259,57 @@ function sendDues() { duesRun = duesRun.then(async () => {
   } catch { /* tried again on the next refresh */ }
 }); return duesRun; }
 
+/* ---------- mystery cargo ---------- */
+const boxes = () => evs().filter((e) => e.box && !e.prize);
+const foundIds = () => evs().map((e) => e.prize).filter(Boolean);
+function say(text) { if (!phone.sound || !('speechSynthesis' in window)) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 0.9; speechSynthesis.speak(u); }
+function crateCard() {
+  const n = boxes().length;
+  return n ? `<button class="mail cratecard" data-act="crate"><span class="cart wiggle">${crate}</span><span class="txt"><b>Open the mystery crate!</b><small>${n === 1 ? "What's inside?" : `${n} crates are waiting`}</small></span></button>` : '';
+}
+let taps = 0, opening = '';
+function drawCrate() {
+  const e = state.events[opening], d = $('#ride'), p = e && P.prize(e.prize);
+  if (!e || e.del) return d.close();
+  d.innerHTML = `<div class="ride cratebox"><button class="x" data-act="rideclose">Close</button>${p ? `<h2>${p.rare ? 'Super rare!' : 'Look what you found!'}</h2><div class="prize ${p.rare ? 'rare' : ''}">${p.e}</div><p><b>It's ${p.label}!</b></p>
+      ${e.treat ? `<div class="treat"><b>Special delivery</b><span>${esc(e.treat)}</span></div>` : ''}<button class="btn main" data-act="cratenext">${boxes().length ? 'Open the next crate' : 'Put it on the train'}</button>`
+    : `<h2>${['Tap the crate!', 'Again!', 'One more!'][taps]}</h2><button class="bigcrate t${taps}" data-act="cratetap" aria-label="Tap the crate">${crate}</button><p>What could be inside?</p>`}</div>`;
+  if (!d.open) d.showModal();
+}
+function openCrate() { const b = boxes(); if (!b.length) return false; opening = b[0].id; taps = 0; drawCrate(); return true; }
+function cargoHtml() {
+  const f = foundIds(), has = new Set(f), k = kid();
+  const seen = new Set(evs().filter((e) => e.kind !== 'accident').map((e) => P.placeFor(C.dayStart(e.t))));
+  return `<h2 id="cargo">Cargo collection</h2><p class="lede">${has.size} of ${P.PRIZE_COUNT} found. Every trip, try, dry check and train wash earns a mystery crate.</p>
+    ${boxes().length ? crateCard() : ''}${P.PRIZE_SETS.map((s) => `<h3>${s.name}</h3><ul class="cargo">${s.items.map((p) => `<li class="${has.has(p.id) ? 'got' : ''}" role="img" aria-label="${has.has(p.id) ? p.label : 'Not found yet'}">${has.has(p.id) ? p.e : '?'}</li>`).join('')}</ul>`).join('')}
+    <h2>Places visited</h2><p class="lede">A new place every day. ${seen.size} of ${P.PLACES.length} so far.</p><ul class="places">${P.PLACES.map((id) => `<li class="${seen.has(id) ? 'got' : ''}"><span>${seen.has(id) ? P.stamp(id) : '?'}</span><small>${seen.has(id) ? P.placeName(id) : 'Not yet'}</small></li>`).join('')}</ul>
+    <h2>Special deliveries</h2><p class="lede">${k.odds === 'off' || !k.treats.length ? 'Off. Crates only hold cargo.' : `${k.odds === 'often' ? 'About one crate in three' : 'About one crate in six'} also brings a real-life surprise from your list: ${esc(k.treats.slice(0, 3).join(', ').toLowerCase())}${k.treats.length > 3 ? ' and more' : ''}.`}</p><button class="btn" data-act="treatedit">Edit deliveries</button>`;
+}
+function treatSheet() {
+  const k = kid();
+  openSheet(`<form data-form="treats"><h2>Special deliveries</h2><p>Small, quick things you can do right away. One per line.</p><label>Surprises<textarea name="treats" rows="9" maxlength="2000">${esc(k.treats.join('\n'))}</textarea></label>
+    <fieldset><legend>How often</legend>${radios('odds', k.odds, [['off', 'Off'], ['some', 'Sometimes'], ['often', 'Often']])}</fieldset><div class="btns"><button class="btn main">Save</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
+}
+
+/* ---------- train wash: something to do, and be in charge of, while being wiped ---------- */
+const WAYS = [['water', 'Warm water'], ['wipe', 'Soft wipe'], ['me', 'I go first']];
+const MUD = [[22, 30], [14, 52], [33, 58], [44, 38], [55, 60], [63, 36], [74, 54], [84, 40]];
+let washWay = '', mud = [], fromRide = false;
+function drawWash() {
+  const d = $('#ride'), left = mud.filter(Boolean).length;
+  d.innerHTML = `<div class="ride washbox"><button class="x" data-act="rideclose">Close</button>${!washWay ? `<h2>Train wash!</h2><p>You're the boss. How should we wash?</p><div class="ways">${WAYS.map(([id, l]) => `<button data-act="washway" data-k="${id}">${{ water: dropBig, wipe: steps[3][1], me: handBig }[id]}<b>${l}</b></button>`).join('')}</div>`
+    : `<h2>${left ? 'Tap the mud!' : 'Sparkly clean!'}</h2><p>${{ water: 'Warm water wash', wipe: 'Soft wipe wash', me: 'You go first, then a grown-up helps' }[washWay]}</p>
+      <div class="muddy ${left ? '' : 'clean'}">${engine(kid().engine)}${mud.map((m, i) => (m ? `<button data-act="scrub" data-i="${i}" style="left:${MUD[i][0]}%;top:${MUD[i][1]}%" aria-label="Mud"></button>` : `<i style="left:${MUD[i][0]}%;top:${MUD[i][1]}%"></i>`)).join('')}</div>
+      ${left ? '' : '<button class="toot" data-act="remud">Muddy it again!</button>'}<button class="btn main" data-act="washdone">All clean</button>`}</div>`;
+  if (!d.open) d.showModal();
+}
+const dropBig = '<svg viewBox="0 0 80 80" aria-hidden="true"><path d="M40 8c8 16 22 26 22 42a22 22 0 0 1-44 0c0-16 14-26 22-42z" fill="#4f8fc6" stroke="#22304f" stroke-width="4"/><path d="M30 52q2 10 12 11" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>', handBig = cheerArt.five;
+
 /* ---------- ride (picture steps for the child) ---------- */
 let step = -1, washTimer;
-const rideIntro = () => `<div class="wrap top ridehome"><h1>Potty ride</h1><p class="lede">Hand over the phone. Six big pictures walk ${esc(kid().name)} through a potty trip, with a whistle to pull and a hand washing countdown.</p>
+const rideIntro = () => `<div class="wrap top ridehome"><h1>Potty ride</h1><p class="lede">Hand over the phone. Six big pictures walk ${esc(kid().name)} through a potty trip, with a whistle to pull, a train wash and a hand washing countdown.</p>
   <div class="poster">${steps[1][1]}</div><button class="btn main" data-act="ride">Start the ride</button>
+  <h2>Train wash</h2><p class="lede">For wiping, and for diaper changes too. ${esc(kid().name)} picks how to wash, then taps the mud off the train while you clean up. Finishing earns a crate.</p><button class="btn main" data-act="washopen">Start a train wash</button>
   <h2>The six stops</h2><ol class="six">${steps.map(([n, art]) => `<li>${art}<span>${n}</span></li>`).join('')}</ol></div>`;
 function drawRide() {
   clearInterval(washTimer);
@@ -263,7 +317,7 @@ function drawRide() {
   d.innerHTML = `<div class="ride"><button class="x" data-act="rideclose" aria-label="Close">Close</button>
     ${last ? `<h2>All done!</h2><p>What happened?</p><div class="log ridepick">${['pee', 'poop', 'both', 'try'].map((q) => `<button class="${q === 'pee' || q === 'poop' ? `big ${q}` : ''}" data-act="ridelog" data-k="${q}">${icon[q]}${{ pee: 'Pee', poop: 'Poop', both: 'Both', try: 'I tried' }[q]}</button>`).join('')}</div>`
     : `<h2>${steps[step][0]}</h2><div class="pic">${steps[step][1]}</div>
-      ${step === 2 ? '<button class="toot" data-act="toot">Toot toot!</button>' : ''}${step === 5 ? '<button class="toot" data-act="wash" id="wash">Start 20 seconds</button>' : ''}
+      ${step === 2 ? '<button class="toot" data-act="toot">Toot toot!</button>' : ''}${step === 3 ? '<button class="toot" data-act="ridewash">Wash the train</button>' : ''}${step === 5 ? '<button class="toot" data-act="wash" id="wash">Start 20 seconds</button>' : ''}
       <button class="btn main" data-act="ridenext">${step === 5 ? 'All done' : 'Next stop'}</button>`}
     <div class="track" aria-hidden="true"><span style="left:calc((100% - 100px) * ${step / steps.length})">${engine(kid().engine)}</span></div></div>`;
   if (!d.open) d.showModal();
@@ -280,6 +334,7 @@ const GUIDE = [
   ['Getting started', ['Let them sit on the potty in clothes first, then without.', 'Offer a sit after waking, after meals, before leaving the house and before bed.', 'Keep sits short, about 3 to 5 minutes, and let them get up when they want.', 'Dress them in pants they can pull down alone.']],
   ['When accidents happen', ['Stay matter-of-fact: "Pee goes in the potty. Let\'s get dry clothes."', 'Skip punishment and shaming. They tend to slow things down.', 'Check the Time of day chart and move a potty stop earlier.', 'Pack two full outfits and a wet bag for outings.']],
   ['Poop trouble', ['Many kids master pee first. Poop often takes longer.', 'Give feet something solid to push on, like a step stool.', 'If they will only poop in a diaper, let them do it in the bathroom, then work toward sitting.', 'Painful, hard or skipped poops are worth a call to the pediatrician.']],
+  ['Hates being wiped', ['When skin is sore, skip wiping. Rinse with warm water in the tub or from a squirt bottle, pat dry, then add a thick layer of zinc oxide or petroleum jelly.', 'Sore or scared? Take a break from potty training until it has healed. Turn the timer off on the Today screen.', 'On other days, try warm water first, then pat dry. If you use wipes, pick ones with no fragrance or alcohol.', 'Warm the wipe in your hand and say what you are about to do before you touch.', 'Let them choose how, and let them do the first wipe. You finish.', 'Agree on a number, like three wipes, and count them out loud.', 'Practice on a doll or a muddy toy train when nobody needs wiping.', 'If wiping is the scary part, a poop in a diaper is fine for now. Pooping comfortably matters more than where.', 'Look for a rash, redness or a small tear. If wiping or pooping hurts, poops are hard, or you see blood, call the pediatrician.']],
   ['Naps and nights', ['Night dryness usually comes well after daytime dryness, and that is normal.', 'Keep using a diaper or training pants for sleep until mornings are regularly dry.', 'Protect the mattress and make a potty stop the last thing before bed.']],
   ['Slipping back', ['Travel, illness, a new sibling or a new routine can bring accidents back for a while.', 'Shorten the timer for a few days and go back to basics.', 'Call the pediatrician about pain, sudden constant wetting, blood, fever, or a big change after months of being dry.']],
 ];
@@ -336,7 +391,7 @@ const radios = (name, now, opts) => `<div class="seg">${opts.map(([v, l]) => `<l
 function eventSheet(id) {
   const e = state.events[id] || { kind: 'potty', pee: true, poop: false, ctx: 'awake', where: '', self: false, stool: '', note: '', t: Date.now() };
   openSheet(`<form data-form="event" data-id="${esc(id || '')}" data-kind="${e.kind}"><h2>${id ? 'Trip details' : 'Add an earlier trip'}</h2>
-    <fieldset><legend>What happened</legend>${radios('kind', e.kind, [['potty', 'Potty'], ['try', 'Tried'], ['accident', 'Accident'], ['dry', 'Dry']])}</fieldset>
+    <fieldset><legend>What happened</legend>${radios('kind', e.kind, e.kind === 'wash' ? [['wash', 'Train wash']] : [['potty', 'Potty'], ['try', 'Tried'], ['accident', 'Accident'], ['dry', 'Dry']])}</fieldset>
     <label>Time<input type="datetime-local" name="t" required value="${localInput(e.t)}" max="${localInput(Date.now() + 60e3)}"></label>
     <div class="f-went"><label class="check"><input type="checkbox" name="pee" ${e.pee ? 'checked' : ''}><span>Pee</span></label><label class="check"><input type="checkbox" name="poop" ${e.poop ? 'checked' : ''}><span>Poop</span></label></div>
     <label class="check f-self"><input type="checkbox" name="self" ${e.self ? 'checked' : ''}><span>Asked to go (1 extra ticket)</span></label>
@@ -353,14 +408,21 @@ function stopSheet(id) {
 }
 
 /* ---------- actions ---------- */
+/** Save something that happened now. Everything except an accident earns a crate. */
+function record(k, extra = {}) {
+  const id = C.uid(), kind = { pee: 'potty', poop: 'potty', both: 'potty' }[k] || k;
+  put('events', id, { kid: kid().id, t: Date.now(), kind, pee: k === 'pee' || k === 'both', poop: k === 'poop' || k === 'both', ctx: 'awake', box: kind !== 'accident', ...extra });
+  return id;
+}
 function log(k, extra = {}) {
-  const id = C.uid(), before = nextStop().ready.length, kind = { pee: 'potty', poop: 'potty', both: 'potty' }[k] || k;
-  put('events', id, { kid: kid().id, t: Date.now(), kind, pee: k === 'pee' || k === 'both', poop: k === 'poop' || k === 'both', ctx: 'awake', ...extra });
+  const before = nextStop().ready.length, first = !C.days(evs(), 1, Date.now())[0].list.some((e) => e.kind !== 'accident'), id = record(k, extra), kind = state.events[id].kind;
   const e = state.events[id], got = C.tickets(e), arrived = nextStop().ready.length > before;
   tab = 'today'; render(); scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
-  toast(kind === 'accident' ? 'Accident logged. Dry clothes, then back on track.' : `${arrived ? 'You reached a reward stop!' : title(e) + '.'} ${plural(got, 'ticket')}.`, [['Undo', 'undo', id], ['Details', 'edit', id]]);
+  toast(kind === 'accident' ? 'Accident logged. Dry clothes, then back on track.' : `${arrived ? 'You reached a reward stop!' : first ? `The train is off to ${P.placeName(P.placeFor(C.dayStart(Date.now())))}!` : title(e) + '.'} ${plural(got, 'ticket')}.`, [['Undo', 'undo', id], ['Details', 'edit', id]]);
   if (kind === 'accident') return;
-  whistle();
+  whistle(); chug();
+}
+function chug() {
   const t = $('#train');
   if (t && !calm.matches) { t.classList.add('go'); t.addEventListener('animationend', (ev) => { if (ev.target === t) t.classList.remove('go'); }); }
 }
@@ -379,7 +441,32 @@ function closeFollow(id) {
   remove('follows', id);
 }
 
+const pop = () => tone([[0, 0.2, [500 + Math.random() * 500]]]);
 const acts = {
+  crate: () => openCrate(),
+  cratetap: () => {
+    taps++; pop();
+    if (taps < 3) return drawCrate();
+    const k = kid(), id = opening, past = evs().filter((e) => e.prize);
+    if (!state.events[id] || state.events[id].del) return $('#ride').close();
+    if (!state.events[id].prize) put('events', id, { prize: P.pickPrize(foundIds()), treat: P.pickTreat(k.treats, k.odds, past.map((e) => e.treat)) });
+    const e = state.events[id], p = P.prize(e.prize);
+    drawCrate(); render(); whistle(); setTimeout(() => say(`It's ${p.label}!${e.treat ? ` And a special delivery: ${e.treat}!` : ''}`), 900);
+  },
+  cratenext: () => { if (!openCrate()) { $('#ride').close(); tab = 'today'; render(); chug(); } },
+  treatedit: () => treatSheet(),
+  washopen: () => { fromRide = false; washWay = ''; mud = MUD.map(() => 1); drawWash(); },
+  ridewash: () => { fromRide = true; washWay = ''; mud = MUD.map(() => 1); drawWash(); },
+  washway: (d) => { washWay = d.k; pop(); drawWash(); },
+  scrub: (d) => { mud[+d.i] = 0; pop(); if (!mud.some(Boolean)) whistle(); drawWash(); },
+  remud: () => { mud = MUD.map(() => 1); drawWash(); },
+  washdone: () => {
+    // One crate per wash, not one per tap of the button.
+    const again = evs().some((e) => e.kind === 'wash' && Date.now() - e.t < 20 * 60e3);
+    if (!again) record('wash');
+    if (fromRide) { step = 4; return drawRide(); }
+    render(); if (!openCrate()) $('#ride').close();
+  },
   gopush: () => { acts.tab({ tab: 'more' }); $('#notify').scrollIntoView(); },
   nopush: () => { phone.nopush = true; savePhone(); render(); toast('You can turn this on later under More.'); },
   copycode: async () => { try { await navigator.clipboard.writeText(phone.share); toast('Code copied.'); } catch { toast('Press and hold the code to copy it.'); } },
@@ -437,7 +524,7 @@ const acts = {
   give: (d) => { put('stops', d.id, { claimed: Date.now() }); render(); whistle(); toast(`${state.stops[d.id].reward} marked as given.`, [['Undo', 'ungive', d.id]]); },
   ungive: (d) => { put('stops', d.id, { claimed: 0 }); render(); },
   ride: () => { step = 0; drawRide(); }, ridenext: () => { step++; if (step === steps.length) whistle(); drawRide(); }, rideclose: () => $('#ride').close(),
-  toot: whistle, wash, ridelog: (d) => { $('#ride').close(); log(d.k); },
+  toot: whistle, wash, ridelog: (d) => { $('#ride').close(); log(d.k); openCrate(); },
   csv: () => download(`${kid().name.replace(/[^\p{L}\p{N}]+/gu, '-')}-potty-log.csv`, '\ufeff' + C.csv(evs()), 'text/csv'),
   backup: () => download('potty-express-backup.json', JSON.stringify(state), 'application/json'),
   shareon: () => { phone.share = C.newCode(); phone.pushed = false; phone.seen = ''; savePhone(); render(); sync(); sendDues(); },
@@ -470,10 +557,12 @@ const forms = {
     const pee = went && f.has('pee'), poop = went && f.has('poop'), err = $('.err', form);
     if (!Number.isFinite(t) || t > Date.now() + 120e3) { err.textContent = 'Pick a time that has already happened.'; return; }
     if (kind === 'potty' && !pee && !poop) { err.textContent = 'Choose pee, poop or both. If nothing came out, pick Tried.'; return; }
+    const boxed = id ? state.events[id].box && kind !== 'accident' : kind !== 'accident';
     const same = id && localInput(state.events[id].t) === f.get('t');
-    put('events', id || C.uid(), { kid: id ? state.events[id].kid : kid().id, t: same ? state.events[id].t : t, kind, pee, poop, self: (kind === 'potty' || kind === 'try') && f.has('self'), where: kind === 'potty' || kind === 'try' ? f.get('where') : '', ctx: kind === 'accident' || kind === 'dry' ? f.get('ctx') : 'awake', stool: poop ? f.get('stool') : '', note: f.get('note').trim() });
+    put('events', id || C.uid(), { kid: id ? state.events[id].kid : kid().id, t: same ? state.events[id].t : t, kind, box: boxed, pee, poop, self: (kind === 'potty' || kind === 'try') && f.has('self'), where: kind === 'potty' || kind === 'try' ? f.get('where') : '', ctx: kind === 'accident' || kind === 'dry' ? f.get('ctx') : 'awake', stool: poop ? f.get('stool') : '', note: f.get('note').trim() });
     closeSheet(); render(); toast('Saved.');
   },
+  treats: (f) => { put('kids', kid().id, { treats: String(f.get('treats')).split('\n').map((t) => t.trim()).filter(Boolean), odds: f.get('odds') }); closeSheet(); render(); toast('Deliveries saved.'); },
   stop: (f, id) => { put('stops', id || C.uid(), { kid: kid().id, name: f.get('name').trim(), reward: f.get('reward').trim(), at: +f.get('at') }); closeSheet(); render(); },
   join: (f) => join(f.get('code')),
 };
@@ -495,7 +584,7 @@ document.addEventListener('change', async (ev) => {
   }
 });
 $('#sheet').addEventListener('cancel', (e) => { if (!kid()) e.preventDefault(); });
-$('#ride').addEventListener('close', () => clearInterval(washTimer));
+$('#ride').addEventListener('close', () => { clearInterval(washTimer); if (kid()) render(true); });
 
 /* ---------- sharing ---------- */
 async function post(url, body, keepalive = false) {
