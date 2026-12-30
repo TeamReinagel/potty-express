@@ -141,3 +141,18 @@ form[data-kind=try] :is(.f-went, .f-stool, .f-ctx), form[data-kind=dry] :is(.f-w
 #nav button { flex: 1; max-width: 120px; display: grid; justify-items: center; gap: 2px; padding: 9px 2px 8px; font-size: 13px; font-weight: 700; color: var(--soft); } #nav svg { width: 26px; height: 26px; } #nav [aria-current] { color: var(--ink); box-shadow: inset 0 4px 0 #d32f2f; }
 @media (max-width: 350px) { .board { grid-template-columns: auto 1fr; } .bbtn { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* follow page and encouragement */
+.cart { flex: none; width: 48px; } .cart svg { display: block; width: 100%; }
+.mail { display: flex; align-items: center; gap: 14px; width: 100%; margin: 0 0 14px; padding: 10px 14px; background: #ffe9ad; color: #16233f; border-radius: 8px; } .mail small { color: #3d4a63; } .mail b { font-weight: 800; }
+.cheers { list-style: none; margin: 0; padding: 0; } .cheers button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 0; border-bottom: 1px solid var(--line); } .cheers time { color: var(--soft); font-size: 15px; }
+.cheer { text-align: center; } .cheer > svg { width: 150px; } #sheet .cheer h2 { font: 400 28px/1.15 Bungee, sans-serif; } .says { font-size: 23px; line-height: 1.3; overflow-wrap: anywhere; } .cheer .btns { justify-content: center; }
+.follow #view { padding-bottom: calc(36px + env(safe-area-inset-bottom)); } .follow #status { padding-top: 16px; }
+.plate { max-width: 100%; background: #fff; color: #16233f; border: 4px solid #d32f2f; border-radius: 6px; padding: 9px 20px 6px; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #16233f; }
+.big-line { font-size: 23px; font-weight: 800; line-height: 1.2; margin-bottom: 4px; }
+.week { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; text-align: center; font-size: 15px; } .week li { display: grid; justify-items: center; } .week i { width: 24px; background: var(--c-pee); border-radius: 4px 4px 0 0; } .week span { width: 100%; border-top: 1px solid var(--soft); color: var(--soft); padding-top: 4px; }
+#cheer > label { display: block; font-weight: 700; margin: 12px 0; } #cheer > label input { display: block; width: 100%; margin-top: 4px; } #cheer .main { width: 100%; margin-top: 8px; } #cheer .main:disabled { opacity: .6; }
+.pickcheer { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .pickcheer label { position: relative; } .pickcheer input { position: absolute; opacity: 0; } .pickcheer span { display: grid; justify-items: center; align-content: start; height: 100%; padding: 8px 2px; border: 3px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 14px; line-height: 1.15; text-align: center; } .pickcheer em { font-style: normal; } .pickcheer svg { width: 48px; } .pickcheer input:checked + span { border-color: var(--ink); font-weight: 800; } .pickcheer input:focus-visible + span { outline: 3px solid var(--blue); }
+.sent { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; } .sent svg { width: 70px; } .sent p { flex: 1; min-width: 200px; margin: 0; }
+.badges.small li { min-height: 52px; } .follow .ticket { margin-top: 0; } .stopped svg { width: 150px; }
+#note { margin-top: 20px; }

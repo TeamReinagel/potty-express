@@ -44,3 +44,17 @@ test('csv neutralises formulas and quotes', () => {
   const out = C.csv([ev('a', at(1, 8), 'potty', { note: '=SUM("x")' })]);
   assert.match(out, /"'=SUM\(""x""\)"/);
 });
+test('follow summary leaves out private details', () => {
+  const now = at(4, 12), e = [ev('a', at(4, 8), 'potty', { note: 'SECRET', stool: 'hard', poop: true }), ev('b', at(4, 9), 'accident', { pee: true, note: 'SECRET' })];
+  const k = { id: 'k', name: 'Casey', engine: 'red' }, stops = [{ at: 5, name: 'S', reward: 'R' }];
+  const hid = C.snapshot(k, e, stops, { accidents: false, cheers: true }, now), json = JSON.stringify(hid);
+  assert.ok(!/SECRET|hard|"acc"/.test(json)); assert.deepEqual(hid.cars, ['both']); assert.equal(hid.accidents, false);
+  assert.equal(C.snapshot(k, e, stops, { accidents: true }, now).week[6].acc, 1);
+  assert.equal(C.cleanSnapshot(JSON.parse(json)).next.at, 5);
+  assert.doesNotThrow(() => C.cleanSnapshot({ week: [null], cars: 'x', badges: [{}], last: 3 }));
+});
+test('codes and older saved logs', () => {
+  assert.ok(C.isCode(C.newCode())); assert.notEqual(C.newCode(), C.newCode());
+  const old = C.clean({ kids: { k: { name: 'Casey', u: 1 } }, events: {}, stops: {} });
+  assert.deepEqual(old.follows, {}); assert.equal(C.merge(old, C.empty()).kids.k.name, 'Casey');
+});

@@ -8,7 +8,16 @@ const num = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)
 const okId = (id) => typeof id === 'string' && /^[a-z0-9-]{1,40}$/i.test(id);
 
 export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(36).padStart(2, '0')).join('');
-export const empty = () => ({ v: 1, kids: {}, events: {}, stops: {} });
+export const empty = () => ({ v: 1, kids: {}, events: {}, stops: {}, follows: {}, cheers: {} });
+const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
+export function newCode() {
+  let s = '';
+  while (s.length < 20) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 248 && s.length < 20) s += ABC[b % 31];
+  return s;
+}
+export const isCode = (s) => typeof s === 'string' && /^[a-z2-9]{20}$/.test(s);
+export const CHEERS = { toot: 'Toot toot!', star: 'Superstar!', five: 'High five!', heart: 'So proud of you!' };
+export const carOf = (e) => (e.kind === 'potty' ? (e.pee && e.poop ? 'both' : e.poop ? 'poop' : 'pee') : e.kind);
 
 const cleaners = {
   kids: (k) => ({
@@ -26,6 +35,12 @@ const cleaners = {
   stops: (s) => ({
     kid: okId(s.kid) ? s.kid : '', at: Math.round(num(s.at, 1, 9999, 10)),
     name: str(s.name, 40) || 'New stop', reward: str(s.reward, 80), claimed: num(s.claimed, 0, 1e14, 0),
+  }),
+  // One follow link per child, stored under the child's id.
+  follows: (f) => ({ view: isCode(f.view) ? f.view : '', key: isCode(f.key) ? f.key : '', accidents: !!f.accidents, cheers: f.cheers !== false }),
+  cheers: (c) => ({
+    kid: okId(c.kid) ? c.kid : '', t: num(c.t, 0, 1e14, 0), from: str(c.from, 40) || 'Someone', msg: str(c.msg, 200),
+    kind: pick(c.kind, Object.keys(CHEERS), 'star'), seen: !!c.seen,
   }),
 };
 
@@ -163,4 +178,39 @@ export function csv(evs) {
   const p = (n) => String(n).padStart(2, '0');
   const rows = evs.map((e) => { const d = new Date(e.t); return [`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, `${p(d.getHours())}:${p(d.getMinutes())}`, e.kind, e.pee ? 'yes' : '', e.poop ? 'yes' : '', e.ctx, e.where, e.self ? 'yes' : '', e.stool, e.note].map(q).join(','); });
   return ['Date,Time,Type,Pee,Poop,When,Where,Asked to go,Poop type,Note', ...rows].join('\r\n');
+}
+
+export const cheersFor = (s, kid) => live(s.cheers).filter((c) => c.kid === kid).sort((a, b) => b.t - a.t);
+
+/**
+ * What followers get to see. Built field by field so that notes, poop details, times of accidents
+ * and anything added to the log later stay private unless someone chooses to add them here.
+ */
+export function snapshot(kid, evs, stops, opts, now) {
+  const week = days(evs, 7, now), day = week[6], total = totalTickets(evs), next = stops.find((s) => s.at > total);
+  const good = day.list.filter((e) => e.kind !== 'accident'), last = good[good.length - 1];
+  return {
+    name: kid.name, engine: kid.engine, day: day.start + 12 * HOUR, dayEnd: addDays(day.start, 1),
+    cars: good.slice(-40).map(carOf), last: last ? { t: last.t, car: carOf(last) } : null,
+    week: week.map((d) => ({ d: d.start + 12 * HOUR, potty: d.potty, ...(opts.accidents && { acc: d.accidents }) })),
+    potty: evs.filter((e) => e.kind === 'potty').length, tickets: total,
+    next: next ? { name: next.name, reward: next.reward, at: next.at } : null,
+    badges: badges(evs, now).filter((b) => b.got).map((b) => b.name),
+    accidents: !!opts.accidents, cheers: opts.cheers !== false,
+  };
+}
+const CARS = ['pee', 'poop', 'both', 'try', 'dry'];
+/** The follow page checks what it is given, like everything else that comes from outside. */
+export function cleanSnapshot(r) {
+  const o = r && typeof r === 'object' ? r : {}, list = (v) => (Array.isArray(v) ? v : []);
+  const n = (v) => Math.round(num(v, 0, 1e6, 0)), t = (v) => num(v, 0, 1e14, 0);
+  return {
+    name: str(o.name, 30) || 'Kiddo', engine: pick(o.engine, ENGINES, 'red'), day: t(o.day), dayEnd: t(o.dayEnd),
+    cars: list(o.cars).filter((c) => CARS.includes(c)).slice(-40),
+    last: o.last && CARS.includes(o.last.car) ? { t: t(o.last.t), car: o.last.car } : null,
+    week: list(o.week).slice(-7).map((d) => ({ d: t(d?.d), potty: n(d?.potty), acc: n(d?.acc) })),
+    potty: n(o.potty), tickets: n(o.tickets),
+    next: o.next && typeof o.next === 'object' ? { name: str(o.next.name, 40), reward: str(o.next.reward, 80), at: n(o.next.at) } : null,
+    badges: list(o.badges).slice(0, 30).map((b) => str(b, 30)).filter(Boolean), accidents: !!o.accidents, cheers: o.cheers !== false,
+  };
 }

@@ -56,3 +56,16 @@ export const steps = [
   ['Flush', svg(200, 180, potty + `<path d="M138 54h20" stroke="${N}" stroke-width="9" stroke-linecap="round"/><path d="M80 66a21 12 0 1 1 21 12m-6-9 6 9-9 7" fill="none" stroke="${S}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`)],
   ['Wash hands', svg(200, 180, `<path d="M40 44h72q24 0 24 24v8h-22v-8H40z" fill="#c9d3dd" stroke="${N}" stroke-width="5" stroke-linejoin="round"/><path d="M68 44V28m-17 0h34" stroke="${N}" stroke-width="8" stroke-linecap="round"/><path d="M125 84v24" stroke="${S}" stroke-width="12" stroke-linecap="round"/><path d="M60 132q32-26 62-14 28 0 36 16-22 24-54 22-28 0-44-24z" fill="#f2c79b" stroke="${N}" stroke-width="5" stroke-linejoin="round"/><g fill="#fff" stroke="${S}" stroke-width="4"><circle cx="86" cy="112" r="11"/><circle cx="160" cy="112" r="9"/><circle cx="66" cy="96" r="7"/></g>`)],
 ];
+export const land = `<svg class="land" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true"><path class="h1" d="M0 70Q70 20 150 58T300 44t100 22v54H0z"/><path class="h2" d="M0 92q90-36 190-10t210-8v46H0z"/></svg>`;
+
+/** The day's train: engine in front, newest car at the back. */
+export function train(color, list, label) {
+  const n = list.length, w = n <= 3 ? 74 : n <= 5 ? 54 : 44;
+  return `<div class="train" style="--w:${w}px" role="img" aria-label="${label}"><div class="eng">${engine(color)}<i class="puff"></i><i class="puff p2"></i></div>${list.map((c) => `<div class="car">${cars[c]()}</div>`).join('')}</div>`;
+}
+export const cheerArt = {
+  toot: svg(80, 80, `<rect x="10" y="30" width="44" height="20" rx="10" fill="#ffc533" stroke="${N}" stroke-width="4"/><circle cx="24" cy="40" r="4" fill="${N}"/><path d="M36 30v-9h9v9" fill="#d32f2f" stroke="${N}" stroke-width="4" stroke-linejoin="round"/><path d="M60 28l9-7M62 40h11M60 52l9 7" stroke="${S}" stroke-width="5" stroke-linecap="round"/>`),
+  star: svg(80, 80, `<path d="M40 8l9.500 20 22 2.700-16.200 15 4.300 21.800L40 56.700 20.400 67.500l4.300-21.800L8.500 30.700l22-2.700z" fill="#ffc533" stroke="${N}" stroke-width="4" stroke-linejoin="round"/>`),
+  five: svg(80, 80, `<path d="M24 70V40l-9-10q-3-5 1-7t7 2l7 8V15q0-5 4.500-5t4.500 5v15-19q0-5 4.500-5t4.500 5v19-15q0-5 4.500-5t4.500 5v18-9q0-4.500 4-4.500t4 4.500v23q0 12-8 22z" fill="#f2c79b" stroke="${N}" stroke-width="4" stroke-linejoin="round"/>`),
+  heart: svg(80, 80, `<path d="M40 70Q8 48 8 28 8 12 23 12q11 0 17 11 6-11 17-11 15 0 15 16 0 20-32 42z" fill="#d32f2f" stroke="${N}" stroke-width="4" stroke-linejoin="round"/>`),
+};

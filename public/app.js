@@ -1,5 +1,5 @@
 import * as C from './core.js';
-import { engine, cars, icon, navIcon, steps, ENGINE_COLORS } from './art.js';
+import { engine, icon, navIcon, steps, land, train, cheerArt } from './art.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -12,7 +12,7 @@ const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch 
 let saveFailed = false;
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); saveFailed = false; } catch { saveFailed = true; } };
 let state = C.clean(read(KEY));
-let phone = { sound: true, active: '', share: '', device: C.uid(), pushed: false, ...read(PREF) };
+let phone = { sound: true, active: '', share: '', device: C.uid(), pushed: false, published: {}, closing: [], ...read(PREF) };
 const savePhone = () => write(PREF, phone);
 savePhone();
 
@@ -33,7 +33,7 @@ function changed() {
   state = C.merge(state, C.clean(read(KEY)));
   write(KEY, state);
   if (saveFailed) toast('This phone is not letting the app save. Private browsing or full storage can cause that.');
-  phone.pushed = false; savePhone(); syncSoon();
+  phone.pushed = false; savePhone(); syncSoon(); hostSoon();
 }
 addEventListener('storage', (e) => { if (e.key === KEY) { state = C.merge(state, C.clean(read(KEY))); render(true); } });
 
@@ -43,7 +43,7 @@ const dayName = (t) => { const d = Math.round((C.dayStart(Date.now()) - C.daySta
 const span = (ms) => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60); return h >= 48 ? `${Math.floor(h / 24)} days` : h ? `${h} hr${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
 const localInput = (t) => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const what = (e) => (e.pee && e.poop ? 'Pee and poop' : e.poop ? 'Poop' : e.pee ? 'Pee' : '');
-const carOf = (e) => (e.kind === 'potty' ? (e.pee && e.poop ? 'both' : e.poop ? 'poop' : 'pee') : e.kind);
+const carOf = C.carOf;
 const title = (e) => ({ potty: `${what(e) || 'Went'} in the potty`, try: 'Sat and tried', accident: `Accident${what(e) ? `: ${what(e).toLowerCase()}` : ''}`, dry: e.ctx === 'nap' ? 'Dry after nap' : e.ctx === 'night' ? 'Dry all night' : 'Dry pants check' })[e.kind];
 const detail = (e) => [e.self && 'Asked to go', e.kind === 'accident' && e.ctx !== 'awake' && (e.ctx === 'nap' ? 'During nap' : 'Overnight'), { potty: 'Little potty', toilet: 'Big toilet', out: 'Away from home' }[e.where], { hard: 'Hard poop', soft: 'Soft poop', loose: 'Loose poop' }[e.stool], e.note].filter(Boolean).join(', ');
 
@@ -77,22 +77,16 @@ function nextStop() {
   const k = kid(), total = C.totalTickets(evs()), stops = C.stopsFor(state, k.id);
   return { total, stops, next: stops.find((s) => s.at > total), ready: stops.filter((s) => s.at <= total && !s.claimed) };
 }
-function trainHtml(k, list) {
-  const row = list.filter((e) => e.kind !== 'accident');
-  const n = row.length, w = n <= 3 ? 74 : n <= 5 ? 54 : 44;
-  return `<div class="train" style="--w:${w}px" role="img" aria-label="${esc(k.name)}'s train with ${plural(n, 'car')}">
-    <div class="eng">${engine(k.engine)}<i class="puff"></i><i class="puff p2"></i></div>${row.map((e) => `<div class="car">${cars[carOf(e)]()}</div>`).join('')}</div>`;
-}
-const land = `<svg class="land" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true"><path class="h1" d="M0 70Q70 20 150 58T300 44t100 22v54H0z"/><path class="h2" d="M0 92q90-36 190-10t210-8v46H0z"/></svg>`;
 
 function today() {
   const k = kid(), now = Date.now(), all = evs(), day = C.days(all, 1, now)[0], g = nextStop();
   const lastAcc = [...all].reverse().find((e) => e.kind === 'accident');
   return `<section class="scene">${land}
       <header class="sign"><button data-act="kids" aria-label="${esc(k.name)}, switch or edit child"><h1>${esc(k.name)}</h1></button></header>
-      <div class="rail"><div id="train">${trainHtml(k, day.list)}</div></div></section>
+      <div class="rail"><div id="train">${train(k.engine, day.list.filter((e) => e.kind !== 'accident').map(carOf), `${esc(k.name)}'s train with ${plural(day.list.length - day.accidents, 'car')}`)}</div></div></section>
     <div class="wrap">
       <p class="lede">${day.potty ? `${plural(day.potty, 'potty trip')} today` : 'No potty trips yet today'}${day.accidents ? `, ${plural(day.accidents, 'accident')}` : ''}.${lastAcc && !day.accidents ? ` ${span(now - lastAcc.t)} since the last accident.` : ''}${!day.list.length ? ' Every trip adds a car to the train.' : ''}</p>
+      ${mailCard()}
       <section class="board" aria-label="Potty timer" id="board">${board()}</section>
       <h2>What happened?</h2>
       <div class="log">
@@ -130,6 +124,7 @@ function rewards() {
     <p class="lede">Pee, trying and staying dry earn 1 ticket. Poop earns 2. Asking to go adds 1 more. Accidents never take tickets away.</p>
     <ol class="route">${g.stops.map((s, i) => `${i === here ? pos : ''}<li class="${s.at <= g.total ? 'done' : ''}"><i class="dot"></i><button class="stopname" data-act="stopedit" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.reward)}</small></button>${s.at <= g.total ? (s.claimed ? '<span class="tag">Given</span>' : `<button class="give" data-act="give" data-id="${esc(s.id)}">Give reward</button>`) : `<span class="need">${s.at}</span>`}</li>`).join('')}${here === g.stops.length ? pos : ''}</ol>
     <button class="btn" data-act="stopedit">Add a stop</button>
+    ${cheers().length ? `<h2>Encouragement</h2><ul class="cheers">${cheers().map((c) => `<li><button data-act="cheer" data-id="${esc(c.id)}"><span class="cart">${cheerArt[c.kind]}</span><span class="txt"><b>${esc(c.from)}${c.seen ? '' : ' (new)'}</b><small>${esc(c.msg || C.CHEERS[c.kind])}</small></span><time>${new Date(c.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time></button></li>`).join('')}</ul>` : ''}
     <h2>Conductor badges</h2><p class="lede">${b.filter((x) => x.got).length} of ${b.length} earned.</p>
     <ul class="badges">${b.map((x) => `<li class="${x.got ? 'got' : ''}"><b>${x.name}</b><small>${x.how}</small><span class="sr">${x.got ? 'Earned' : 'Not yet'}</span></li>`).join('')}</ul></div>`;
 }
@@ -178,6 +173,36 @@ function progress() {
     <button class="btn" data-act="add">Add an earlier trip</button></div>`;
 }
 
+/* ---------- follow link and encouragement ---------- */
+const cheers = () => C.cheersFor(state, kid().id);
+const followOf = (id = kid().id) => { const f = state.follows[id]; return f && !f.del && f.view && f.key ? f : null; };
+const followUrl = (f) => `${location.origin}/follow#${f.view}`;
+function mailCard() {
+  const n = cheers().filter((c) => !c.seen);
+  if (!n.length) return '';
+  const from = [...new Set(n.map((c) => c.from))];
+  return `<button class="mail" data-act="cheer" data-id="${esc(n[n.length - 1].id)}"><span class="cart">${cheerArt[n[n.length - 1].kind]}</span><span class="txt"><b>${n.length === 1 ? 'A cheer has arrived' : `${n.length} cheers have arrived`}</b><small>From ${esc(from.slice(0, 2).join(' and '))}${from.length > 2 ? ` and ${from.length - 2} more` : ''}</small></span></button>`;
+}
+function followHtml() {
+  const k = kid(), f = followOf(), name = esc(k.name);
+  return `<h2>Family and friends</h2>${f ? `<p>${name}'s follow link is on. Anyone who has it can watch the train and send a cheer. They can't change anything.</p>
+    <div class="btns"><button class="btn main" data-act="followlink">Send the link</button><button class="btn" data-act="followsee">See what they see</button></div>
+    <label class="row">Show accident counts<input type="checkbox" data-change="fopt" data-k="accidents" ${f.accidents ? 'checked' : ''}></label>
+    <label class="row">Allow encouragement<input type="checkbox" data-change="fopt" data-k="cheers" ${f.cheers ? 'checked' : ''}></label>
+    <p class="fine" id="follownote">${esc(followNote || 'Updates by itself after you log a trip.')}</p>
+    <button class="btn danger" data-act="followoff">Turn off this link</button>`
+  : `<p>Give grandparents and friends a view-only page for ${name}. It updates by itself when you log a trip, and they can send encouragement back.</p>
+    <p class="fine">They see ${name}'s first name, today's trips (pee, poop, tries and dry checks), the latest trip's time, this week's totals, tickets, badges and the next reward. Notes and poop type are never shared, and accident counts stay hidden unless you turn them on.</p>
+    <button class="btn main" data-act="followon">Create a follow link</button>`}`;
+}
+function cheerSheet(id) {
+  const c = state.cheers[id]; if (!c || c.del) return;
+  const line = c.msg || C.CHEERS[c.kind];
+  openSheet(`<div class="cheer">${cheerArt[c.kind]}<h2>${C.CHEERS[c.kind]}</h2>${c.msg ? `<p class="says">${esc(c.msg)}</p>` : ''}<p>From ${esc(c.from)}</p>
+    <div class="btns">${'speechSynthesis' in window ? `<button class="btn main" data-act="speak" data-say="${esc(`${c.from} says: ${c.msg ? `${C.CHEERS[c.kind]} ${line}` : line}`)}">Read it aloud</button>` : ''}<button class="btn" data-act="cheernext">${cheers().some((x) => !x.seen && x.id !== id) ? 'Next cheer' : 'Done'}</button><button class="btn danger" data-act="cheerdel" data-id="${esc(id)}">Delete</button></div></div>`);
+  if (!c.seen) { put('cheers', id, { seen: true }); render(true); whistle(); }
+}
+
 /* ---------- ride (picture steps for the child) ---------- */
 let step = -1, washTimer;
 const rideIntro = () => `<div class="wrap top ridehome"><h1>Potty ride</h1><p class="lede">Hand over the phone. Six big pictures walk ${esc(kid().name)} through a potty trip, with a whistle to pull and a hand washing countdown.</p>
@@ -216,12 +241,13 @@ function more() {
     <label class="row">Whistle and timer bell<input type="checkbox" data-change="sound" ${phone.sound ? 'checked' : ''}></label>
     <p class="fine">The timer restarts by itself each time you log a trip. The bell only rings while the app is open on your screen, so set a phone alarm if you'll be away from it.</p>
     <h2>Children</h2>${kids().map((x) => `<button class="row" data-act="kidedit" data-id="${esc(x.id)}"><span class="mini">${engine(x.engine)}</span>${esc(x.name)}<span class="go">Edit</span></button>`).join('')}<button class="btn" data-act="kidedit">Add a child</button>
+    ${followHtml()}
     <h2>Share with other caregivers</h2>${phone.share ? `<p>Sharing is on. Anyone with the link can see and change this log, so send it only to people you trust.</p>
       <div class="btns"><button class="btn main" data-act="sharelink">Send the link</button><button class="btn" data-act="sync">Sync now</button></div>
       <p class="fine" id="syncnote">${esc(syncNote || 'Syncs whenever the app is open.')}</p>
       <p class="fine">Family code, for an app added to the Home Screen:</p><p class="code">${esc(phone.share)}</p>
       <div class="btns"><button class="btn" data-act="shareleave">Stop on this phone</button><button class="btn danger" data-act="shareclose">Delete the shared copy</button></div>`
-    : `<p>Right now everything stays on this phone. Turn on sharing to keep one log with a partner, grandparent or sitter.</p><button class="btn main" data-act="shareon">Turn on sharing</button>
+    : `<p>For people who help with potty trips. Turn on sharing so a partner, grandparent or sitter can log trips too. They can see and change everything.</p><button class="btn main" data-act="shareon">Turn on sharing</button>
       <form data-form="join" class="join"><label>Have a family code?<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="20 letters and numbers"></label><button class="btn">Join</button></form>`}
     <h2>Ready to roll?</h2><p class="lede">Signs a child may be ready. There is no passing score, and no set age. Most of these most days is a good sign.</p>
     ${READY.map((r, i) => `<label class="check"><input type="checkbox" data-change="ready" data-i="${i}" ${k.ready.includes(i) ? 'checked' : ''}><span>${r}</span></label>`).join('')}
@@ -293,7 +319,36 @@ function download(name, text, type) {
 }
 const dueIn = (min) => put('kids', kid().id, { dueAt: min ? Date.now() + min * 60e3 : 0, dueSet: Date.now() });
 
+async function sendLink(text, url) {
+  try { if (navigator.share) return await navigator.share({ title: 'Potty Express', text, url }); await navigator.clipboard.writeText(url); toast('Link copied.'); } catch (e) { if (e.name !== 'AbortError') openSheet(`<h2>Share this link</h2><p class="code">${esc(url)}</p><button class="btn" data-act="close">Close</button>`); }
+}
+/** Drop the link here and remember to close it on the server, even if that has to wait for a connection. */
+function closeFollow(id) {
+  const f = followOf(id); if (!f) return;
+  phone.closing = [...phone.closing, { view: f.view, key: f.key }]; delete phone.published[f.view]; savePhone();
+  remove('follows', id);
+}
+
 const acts = {
+  followon: async () => {
+    const k = kid(); put('follows', k.id, { view: C.newCode(), key: C.newCode(), accidents: false, cheers: true, del: false });
+    followNote = 'Setting up the link…'; render(); await hosting(); render(true);
+  },
+  followlink: async () => {
+    const f = followOf(); if (!f) return;
+    if (!phone.published[f.view]) { await hosting(); if (!phone.published[f.view]) return toast('The follow page is not ready yet. Check your connection and try again.'); }
+    sendLink(`Follow ${kid().name}'s potty training train`, followUrl(f));
+  },
+  followsee: () => { const f = followOf(); if (f) open(followUrl(f), '_blank', 'noopener'); },
+  followoff: async () => {
+    if (!confirm('Turn off this link for everyone who has it? You can create a new one any time.')) return;
+    closeFollow(kid().id); render(); await hosting();
+    toast(phone.closing.length ? "You're offline, so the page is still up. It will close the next time this phone connects." : 'Follow link turned off.');
+  },
+  cheer: (d) => cheerSheet(d.id),
+  cheernext: () => { speechSynthesis?.cancel?.(); const n = cheers().filter((c) => !c.seen).pop(); if (n) cheerSheet(n.id); else { closeSheet(); render(); } },
+  cheerdel: (d) => { remove('cheers', d.id); closeSheet(); render(); toast('Cheer deleted.'); },
+  speak: (d) => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(d.say); u.rate = 0.9; speechSynthesis.speak(u); },
   tab: (d) => { tab = d.tab; render(); scrollTo(0, 0); $('#view').focus({ preventScroll: true }); },
   log: (d) => (d.k === 'dry' ? openSheet(`<h2>Stayed dry</h2><p>When was the dry stretch?</p><div class="btns col"><button class="btn main" data-act="dry" data-k="awake">While awake</button><button class="btn main" data-act="dry" data-k="nap">Through a nap</button><button class="btn main" data-act="dry" data-k="night">All night</button><button class="btn" data-act="close">Cancel</button></div>`) : log(d.k)),
   dry: (d) => { closeSheet(); log('dry', { ctx: d.k }); },
@@ -307,7 +362,7 @@ const acts = {
   kids: () => (kids().length > 1 ? openSheet(`<h2>Who's riding?</h2>${kids().map((k) => `<button class="row" data-act="kidpick" data-id="${esc(k.id)}"><span class="mini">${engine(k.engine)}</span>${esc(k.name)}</button>`).join('')}<div class="btns"><button class="btn" data-act="kidedit">Add a child</button><button class="btn" data-act="close">Cancel</button></div>`) : kidSheet(kid().id)),
   kidpick: (d) => { phone.active = d.id; savePhone(); closeSheet(); render(); },
   kidedit: (d) => kidSheet(d.id),
-  kiddel: (d) => { if (!confirm(`Delete ${state.kids[d.id].name} and every trip in their log? This can't be undone.`)) return; for (const t of ['events', 'stops']) for (const r of C.live(state[t])) if (r.kid === d.id) state[t][r.id] = { id: r.id, u: Math.max(Date.now(), r.u + 1), del: true }; remove('kids', d.id); closeSheet(); render(); },
+  kiddel: (d) => { if (!confirm(`Delete ${state.kids[d.id].name} and every trip in their log? This can't be undone.`)) return; closeFollow(d.id); hosting(); for (const t of ['events', 'stops', 'cheers']) for (const r of C.live(state[t])) if (r.kid === d.id) state[t][r.id] = { id: r.id, u: Math.max(Date.now(), r.u + 1), del: true }; remove('kids', d.id); closeSheet(); render(); },
   stopedit: (d) => stopSheet(d.id), stopdel: (d) => { remove('stops', d.id); closeSheet(); render(); },
   give: (d) => { put('stops', d.id, { claimed: Date.now() }); render(); whistle(); toast(`${state.stops[d.id].reward} marked as given.`, [['Undo', 'ungive', d.id]]); },
   ungive: (d) => { put('stops', d.id, { claimed: 0 }); render(); },
@@ -315,11 +370,8 @@ const acts = {
   toot: whistle, wash, ridelog: (d) => { $('#ride').close(); log(d.k); },
   csv: () => download(`${kid().name.replace(/[^\p{L}\p{N}]+/gu, '-')}-potty-log.csv`, '\ufeff' + C.csv(evs()), 'text/csv'),
   backup: () => download('potty-express-backup.json', JSON.stringify(state), 'application/json'),
-  shareon: () => { const abc = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; while (s.length < 20) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 248 && s.length < 20) s += abc[b % 31]; phone.share = s; phone.pushed = false; phone.seen = ''; savePhone(); render(); sync(); },
-  sharelink: async () => {
-    const url = `${location.origin}/#join=${phone.share}`;
-    try { if (navigator.share) return await navigator.share({ title: 'Potty Express', text: `Join ${kid().name}'s potty log`, url }); await navigator.clipboard.writeText(url); toast('Link copied.'); } catch (e) { if (e.name !== 'AbortError') openSheet(`<h2>Share this link</h2><p class="code">${esc(url)}</p><button class="btn" data-act="close">Close</button>`); }
-  },
+  shareon: () => { phone.share = C.newCode(); phone.pushed = false; phone.seen = ''; savePhone(); render(); sync(); },
+  sharelink: () => sendLink(`Join ${kid().name}'s potty log`, `${location.origin}/#join=${phone.share}`),
   sync: () => sync(true),
   shareleave: () => { if (confirm('Stop syncing on this phone? The log stays here, and other phones keep sharing.')) unshare(); render(); },
   shareclose: async () => { if (!confirm('Delete the shared copy for everyone? Each phone keeps its own log, but they stop syncing. This link will not work again.')) return; try { await api({ close: true }); unshare(); render(); toast('Shared copy deleted.'); } catch { toast('Could not reach the server, so the shared copy is still there. Try again when online.'); } },
@@ -361,6 +413,7 @@ document.addEventListener('change', async (ev) => {
   if (el.name === 'kind' && el.form?.dataset.form === 'event') el.form.dataset.kind = el.value;
   if (c === 'interval') put('kids', kid().id, { interval: +el.value });
   if (c === 'sound') { phone.sound = el.checked; savePhone(); if (el.checked) whistle(); }
+  if (c === 'fopt') { put('follows', kid().id, { [el.dataset.k]: el.checked }); followNote = ''; }
   if (c === 'ready') { const i = +el.dataset.i, r = new Set(kid().ready); el.checked ? r.add(i) : r.delete(i); put('kids', kid().id, { ready: [...r] }); }
   if (c === 'restore' && el.files[0]) {
     try {
@@ -374,14 +427,15 @@ $('#sheet').addEventListener('cancel', (e) => { if (!kid()) e.preventDefault(); 
 $('#ride').addEventListener('close', () => clearInterval(washTimer));
 
 /* ---------- sharing ---------- */
-async function api(body) {
-  const r = await fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: phone.share, device: phone.device, ...body }) });
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || 'server'), { status: r.status });
   return data;
 }
+const api = (body) => post('/api/sync', { code: phone.share, device: phone.device, ...body });
 const unshare = () => { phone.share = ''; phone.seen = ''; phone.pushed = false; syncNote = ''; savePhone(); };
-let syncTimer, busy = false;
+let syncTimer, busy = false, synced = false;
 function syncSoon() { if (phone.share) { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); } }
 async function sync(loud) {
   if (!phone.share || busy) { if (busy) syncSoon(); return; }
@@ -391,7 +445,7 @@ async function sync(loud) {
     const r = await api({ seen: phone.seen, ...(sending && { state }) });
     if (code !== phone.share) return;
     if (r.states) { for (const s of r.states) state = C.merge(state, C.clean(s)); state = C.merge(state, C.clean(read(KEY))); write(KEY, state); }
-    phone.seen = r.tag; savePhone(); syncNote = `Last synced at ${clock(Date.now())}.`;
+    synced = true; phone.seen = r.tag; savePhone(); syncNote = `Last synced at ${clock(Date.now())}.`;
     if (r.states?.length && !$('#train.go')) render(true);
     if (loud === true) toast('Up to date.');
   } catch (e) {
@@ -402,6 +456,42 @@ async function sync(loud) {
       if (loud === true) toast(syncNote);
     }
   } finally { busy = false; const n = $('#syncnote'); if (n && syncNote) n.textContent = syncNote; }
+}
+/* Keeps each follow page current and brings in new cheers. */
+let followNote = '', hostTimer, hostRun = null;
+function hostSoon() { if (phone.closing.length || kids().some((k) => followOf(k.id))) { clearTimeout(hostTimer); hostTimer = setTimeout(hosting, 2500); } }
+function hosting() { hostRun = (hostRun || Promise.resolve()).then(hostOnce, hostOnce); return hostRun; }
+async function hostOnce() {
+  for (const c of [...phone.closing]) {
+    let done = true;
+    try { await post('/api/follow', { op: 'close', view: c.view, key: c.key }); } catch (e) { done = [403, 404, 410].includes(e.status); }
+    if (done) { phone.closing = phone.closing.filter((x) => x.view !== c.view); savePhone(); }
+  }
+  // A shared phone that hasn't caught up yet would publish old numbers.
+  if (phone.share && !synced) return;
+  let news = 0;
+  for (const k of kids()) {
+    const f = followOf(k.id); if (!f) continue;
+    const ask = (x) => post('/api/follow', { op: 'host', view: f.view, key: f.key, ...x });
+    try {
+      const data = C.snapshot(k, C.eventsFor(state, k.id), C.stopsFor(state, k.id), f, Date.now()), sig = JSON.stringify(data);
+      const { mail = [] } = await ask(phone.published[f.view] === sig ? {} : { data });
+      phone.published[f.view] = sig; savePhone(); followNote = `Follow page up to date at ${clock(Date.now())}.`;
+      const got = [];
+      for (const m of mail) {
+        if (!m || typeof m.id !== 'string') continue;
+        got.push(m.id);
+        if (!state.cheers[m.id]) { put('cheers', m.id, { kid: k.id, t: m.t, from: m.from, msg: m.msg, kind: m.kind, seen: false }); news++; }
+      }
+      // Only clear the mailbag once the cheers are safely stored here.
+      if (got.length && !saveFailed) await ask({ got });
+    } catch (e) {
+      if (e.status === 410) { if (followOf(k.id)?.view === f.view) remove('follows', k.id); delete phone.published[f.view]; savePhone(); }
+      else followNote = 'Follow page not updated yet. It will try again when you have a connection.';
+    }
+  }
+  const n = $('#follownote'); if (n && followNote) n.textContent = followNote;
+  if (news) { if (!$('#train.go')) render(true); toast(`${plural(news, 'new cheer')} for the train!`); }
 }
 async function join(raw) {
   const code = String(raw || '').trim().toLowerCase().replace(/^.*join=/, '');
@@ -437,10 +527,11 @@ setInterval(() => {
   shownMin = Math.floor(now / 10e3);
   const b = $('#board'); if (b && !b.contains(document.activeElement)) b.innerHTML = board();
 }, 1000);
-setInterval(() => { if (!document.hidden) sync(); }, 60e3);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (kid()) render(true); sync(); } });
-addEventListener('online', () => sync());
+const refresh = async () => { await sync(); await hosting(); };
+setInterval(() => { if (!document.hidden) refresh(); }, 60e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (kid()) render(true); refresh(); } });
+addEventListener('online', refresh);
 
-render(); joinFromLink(); sync();
+render(); joinFromLink(); refresh();
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});

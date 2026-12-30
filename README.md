@@ -6,6 +6,7 @@ A train-themed potty training tracker for phones. Every potty trip adds a car to
 - **Rewards**: tickets, an editable reward route, badges
 - **Ride**: a six-step picture guide for the child, with a 20-second hand washing countdown
 - **Progress**: daily chart, accidents by time of day, usual gap between pees, full logbook
+- **Follow link**: a view-only page for family and friends, who can send encouragement back
 - **More**: several children, caregiver sharing, readiness checklist, parent guide, CSV export, backup
 
 ## How it works
@@ -13,6 +14,10 @@ A train-themed potty training tracker for phones. Every potty trip adds a car to
 Static files in `public/`, no build step. Data lives in the browser's local storage.
 Caregiver sharing is optional: `netlify/functions/sync.mts` keeps each phone's copy in Netlify Blobs, filed under a
 hash of a random 20-character family code. Anyone with the code can read and edit that log.
+
+The follow link is separate from caregiver sharing. A family phone publishes a small summary (see `snapshot()` in
+`core.js`) under its own random code; the link can read that summary and send a cheer, and nothing else
+(`netlify/lib/follow.mts`). Cheers wait on the server until a family phone collects them.
 
 `core.js` is the data logic, `art.js` the drawings, `app.js` the interface.
 
