@@ -24,7 +24,7 @@ const cleaners = {
     name: str(k.name, 30) || 'Kiddo', engine: pick(k.engine, ENGINES, 'red'),
     interval: num(k.interval, 10, 240, 60), dueAt: num(k.dueAt, 0, 1e14, 0), dueSet: num(k.dueSet, 0, 1e14, 0),
     ready: Array.isArray(k.ready) ? k.ready.filter((n) => Number.isInteger(n) && n >= 0 && n < 20).slice(0, 20) : [],
-    made: num(k.made, 0, 1e14, 0),
+    made: num(k.made, 0, 1e14, 0), wake: Math.round(num(k.wake, 0, 23, 7)), bed: Math.round(num(k.bed, 1, 24, 20)),
   }),
   events: (e) => ({
     kid: okId(e.kid) ? e.kid : '', t: num(e.t, 0, 1e14, 0), kind: pick(e.kind, KINDS, 'try'),
@@ -90,6 +90,14 @@ export function dueAt(kid, evs, now) {
   const last = sits[sits.length - 1];
   const due = last && last.t > kid.dueSet ? last.t + kid.interval * 60e3 : kid.dueAt;
   return due && now - due < 3 * HOUR ? due : 0; // long overdue means bedtime or a break
+}
+
+/** When to notify: the due time, unless it falls outside the child's daytime hours. 0 means don't. */
+export function notifyAt(kid, evs, now) {
+  const due = dueAt(kid, evs, now);
+  if (!due || due <= now) return 0;
+  const h = new Date(due).getHours();
+  return h >= kid.wake && h < kid.bed ? due : 0;
 }
 
 export function days(evs, count, now) {

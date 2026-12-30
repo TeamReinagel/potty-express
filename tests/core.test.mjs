@@ -58,3 +58,10 @@ test('codes and older saved logs', () => {
   const old = C.clean({ kids: { k: { name: 'Casey', u: 1 } }, events: {}, stops: {} });
   assert.deepEqual(old.follows, {}); assert.equal(C.merge(old, C.empty()).kids.k.name, 'Casey');
 });
+test('notifications only in daytime hours', () => {
+  const k = (x) => kid({ wake: 7, bed: 20, ...x });
+  assert.equal(C.notifyAt(k(), [ev('a', at(2, 9))], at(2, 9, 1)), at(2, 10));
+  assert.equal(C.notifyAt(k(), [ev('a', at(2, 19, 30))], at(2, 19, 31)), 0);
+  assert.equal(C.notifyAt(k(), [ev('a', at(2, 9))], at(2, 10, 1)), 0);
+  assert.equal(C.clean({ kids: { k: { name: 'A' } } }).kids.k.bed, 20);
+});

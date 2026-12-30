@@ -15,6 +15,10 @@ Static files in `public/`, no build step. Data lives in the browser's local stor
 Caregiver sharing is optional: `netlify/functions/sync.mts` keeps each phone's copy in Netlify Blobs, filed under a
 hash of a random 20-character family code. Anyone with the code can read and edit that log.
 
+Potty time notifications use standard web push. Phones post the next due time to `/api/remind`, and
+`netlify/functions/remind.mts` runs every minute to send what is due. The signing keys are generated on the server the
+first time they are needed and live only in Netlify Blobs.
+
 The follow link is separate from caregiver sharing. A family phone publishes a small summary (see `snapshot()` in
 `core.js`) under its own random code; the link can read that summary and send a cheer, and nothing else
 (`netlify/lib/follow.mts`). Cheers wait on the server until a family phone collects them.

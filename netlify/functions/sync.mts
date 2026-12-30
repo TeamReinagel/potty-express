@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import { follow } from "../lib/follow.mts";
+import { remind } from "../lib/remind.mts";
 
 // Family sharing. Each phone writes only its own blob (its full copy), and phones
 // merge each other's copies themselves, so two phones saving at once can't clobber
@@ -11,8 +12,10 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const no = (status: number, error: string) => Response.json({ error }, { status });
 
 export default async (req: Request) => {
-  // Both live here so they share one rate limit rule (projects only get a few).
-  if (new URL(req.url).pathname === "/api/follow") return follow(req);
+  // These live here so they share one rate limit rule (projects only get a few).
+  const { pathname } = new URL(req.url);
+  if (pathname === "/api/follow") return follow(req);
+  if (pathname === "/api/remind") return remind(req);
   const text = await req.text();
   if (text.length > MAX_STATE + 1000) return no(413, "too_big");
   let body: any;
@@ -48,7 +51,7 @@ export default async (req: Request) => {
 };
 
 export const config = {
-  path: ["/api/sync", "/api/follow"],
+  path: ["/api/sync", "/api/follow", "/api/remind"],
   method: "POST",
-  rateLimit: { windowLimit: 60, windowSize: 60, aggregateBy: ["ip", "domain"] },
+  rateLimit: { windowLimit: 120, windowSize: 60, aggregateBy: ["ip", "domain"] },
 };

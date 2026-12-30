@@ -12,7 +12,7 @@ const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch 
 let saveFailed = false;
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); saveFailed = false; } catch { saveFailed = true; } };
 let state = C.clean(read(KEY));
-let phone = { sound: true, active: '', share: '', device: C.uid(), pushed: false, published: {}, closing: [], ...read(PREF) };
+let phone = { sound: true, active: '', share: '', device: C.uid(), pushed: false, published: {}, closing: [], push: false, alone: '', group: '', duesSent: '', nopush: false, ...read(PREF) };
 const savePhone = () => write(PREF, phone);
 savePhone();
 
@@ -33,7 +33,7 @@ function changed() {
   state = C.merge(state, C.clean(read(KEY)));
   write(KEY, state);
   if (saveFailed) toast('This phone is not letting the app save. Private browsing or full storage can cause that.');
-  phone.pushed = false; savePhone(); syncSoon(); hostSoon();
+  phone.pushed = false; savePhone(); syncSoon(); hostSoon(); sendDues();
 }
 addEventListener('storage', (e) => { if (e.key === KEY) { state = C.merge(state, C.clean(read(KEY))); render(true); } });
 
@@ -88,6 +88,7 @@ function today() {
       <p class="lede">${day.potty ? `${plural(day.potty, 'potty trip')} today` : 'No potty trips yet today'}${day.accidents ? `, ${plural(day.accidents, 'accident')}` : ''}.${lastAcc && !day.accidents ? ` ${span(now - lastAcc.t)} since the last accident.` : ''}${!day.list.length ? ' Every trip adds a car to the train.' : ''}</p>
       ${mailCard()}
       <section class="board" aria-label="Potty timer" id="board">${board()}</section>
+      ${!phone.push && !phone.nopush ? '<div class="ask"><button data-act="gopush">Get a notification at potty time</button><button data-act="nopush">Not now</button></div>' : ''}
       <h2>What happened?</h2>
       <div class="log">
         <button class="big pee" data-act="log" data-k="pee">${icon.pee}Pee</button>
@@ -203,6 +204,54 @@ function cheerSheet(id) {
   if (!c.seen) { put('cheers', id, { seen: true }); render(true); whistle(); }
 }
 
+/* ---------- notifications ---------- */
+const hourName = (h) => new Date(2026, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isApple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+function notifyHtml() {
+  const k = kid(), hours = (name, now, from, to) => `<select data-change="${name}" aria-label="${name === 'wake' ? 'Start' : 'End'}">${Array.from({ length: to - from + 1 }, (_, i) => from + i).map((h) => `<option value="${h}" ${h === now ? 'selected' : ''}>${hourName(h)}</option>`).join('')}</select>`;
+  if (!canPush) return isApple ? `<p>On an iPhone or iPad, notifications only work when the app is on your Home Screen (iOS 16.4 or later).</p>
+      <ol class="how"><li>${phone.share ? 'Copy your family code below.' : 'Get a family code, so your log comes with you.'}</li><li>In Safari, tap the Share button, then Add to Home Screen.</li><li>Open Potty Express from the Home Screen and join with the code.</li><li>Come back to this spot there and turn on notifications.</li></ol>
+      ${phone.share ? `<p class="code">${esc(phone.share)}</p><button class="btn main" data-act="copycode">Copy code</button>` : '<button class="btn main" data-act="shareon">Get a family code</button><p class="fine">This turns on caregiver sharing. Your log is kept online so the Home Screen app can load it, and only someone with the code can open it.</p>'}`
+    : '<p>This browser can\'t show notifications. Try opening the app in Chrome or Safari.</p>';
+  if (!phone.push) return `<p>Get a notification on this phone when it's time for ${esc(k.name)} to go, even with the app closed.</p><button class="btn main" data-act="pushon">Turn on notifications</button>`;
+  return `<p>Notifications are on for this phone. They can arrive up to a minute after the timer runs out, and stop if you turn the timer off.</p>
+    <div class="row">Notify between<span class="hours">${hours('wake', k.wake, 0, 23)} and ${hours('bed', k.bed, 1, 24)}</span></div>
+    ${k.wake >= k.bed ? '<p class="err">The end time needs to be later than the start time.</p>' : ''}
+    <div class="btns"><button class="btn main" data-act="pushtest">Send a test</button><button class="btn" data-act="pushoff">Turn off</button></div>`;
+}
+const hex = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** Phones sharing a log share reminders too, so a trip logged on one resets the timer for all. */
+function groupId() { if (!phone.share && !phone.alone) { phone.alone = C.newCode() + C.newCode(); savePhone(); } return hex(`remind:${phone.share || phone.alone}`); }
+function dues() {
+  const now = Date.now(), out = {};
+  for (const k of Object.values(state.kids)) out[k.id] = k.del ? { due: 0 } : { due: C.notifyAt(k, C.eventsFor(state, k.id), now), name: k.name };
+  return out;
+}
+async function subscription() {
+  await navigator.serviceWorker.register('/sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  return (await reg.pushManager.getSubscription()) || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: (await post('/api/remind', { op: 'key' })).key });
+}
+async function enroll() {
+  const group = await groupId(), d = dues(), sub = (await subscription()).toJSON();
+  await post('/api/remind', { op: 'on', group, device: phone.device, sub, dues: d });
+  if (phone.group && phone.group !== group) await post('/api/remind', { op: 'off', group: phone.group, device: phone.device }).catch(() => {});
+  phone.group = group; phone.push = true; phone.duesSent = JSON.stringify(d); savePhone();
+}
+let duesRun = Promise.resolve();
+/** Send the next potty time straight away: the phone may be back in a pocket a second later. */
+function sendDues() { duesRun = duesRun.then(async () => {
+  if (!phone.push && !phone.share) return;
+  try {
+    if (phone.push && phone.group !== await groupId()) return void await enroll();
+    const d = dues(), sig = JSON.stringify(d);
+    if (sig === phone.duesSent) return;
+    await post('/api/remind', { op: 'due', group: await groupId(), dues: d }, true);
+    phone.duesSent = sig; savePhone();
+  } catch { /* tried again on the next refresh */ }
+}); return duesRun; }
+
 /* ---------- ride (picture steps for the child) ---------- */
 let step = -1, washTimer;
 const rideIntro = () => `<div class="wrap top ridehome"><h1>Potty ride</h1><p class="lede">Hand over the phone. Six big pictures walk ${esc(kid().name)} through a potty trip, with a whistle to pull and a hand washing countdown.</p>
@@ -239,7 +288,8 @@ function more() {
   return `<div class="wrap top"><h1>More</h1>
     <h2>Potty timer</h2><label class="row">Time between potty stops<select data-change="interval">${[15, 20, 30, 45, 60, 75, 90, 120, 150, 180].map((m) => `<option value="${m}" ${m === k.interval ? 'selected' : ''}>${span(m * 60e3)}</option>`).join('')}</select></label>
     <label class="row">Whistle and timer bell<input type="checkbox" data-change="sound" ${phone.sound ? 'checked' : ''}></label>
-    <p class="fine">The timer restarts by itself each time you log a trip. The bell only rings while the app is open on your screen, so set a phone alarm if you'll be away from it.</p>
+    <p class="fine">The timer restarts by itself each time you log a trip.</p>
+    <h2 id="notify">Potty time notifications</h2>${notifyHtml()}
     <h2>Children</h2>${kids().map((x) => `<button class="row" data-act="kidedit" data-id="${esc(x.id)}"><span class="mini">${engine(x.engine)}</span>${esc(x.name)}<span class="go">Edit</span></button>`).join('')}<button class="btn" data-act="kidedit">Add a child</button>
     ${followHtml()}
     <h2>Share with other caregivers</h2>${phone.share ? `<p>Sharing is on. Anyone with the link can see and change this log, so send it only to people you trust.</p>
@@ -330,6 +380,26 @@ function closeFollow(id) {
 }
 
 const acts = {
+  gopush: () => { acts.tab({ tab: 'more' }); $('#notify').scrollIntoView(); },
+  nopush: () => { phone.nopush = true; savePhone(); render(); toast('You can turn this on later under More.'); },
+  copycode: async () => { try { await navigator.clipboard.writeText(phone.share); toast('Code copied.'); } catch { toast('Press and hold the code to copy it.'); } },
+  pushon: async () => {
+    // Phones only show the permission question in direct answer to a tap, so ask before anything else.
+    const ok = await Notification.requestPermission();
+    if (ok !== 'granted') return toast(ok === 'denied' ? "Notifications are blocked for this app. Allow them in your phone's settings, then try again." : 'Notifications were not turned on.');
+    try { await enroll(); render(); toast('Notifications are on. Try sending a test.'); } catch (e) { toast(e.message === 'full' ? 'This family already has 12 phones getting notifications.' : "Couldn't turn on notifications. Check your connection and try again."); }
+  },
+  pushoff: async () => {
+    try {
+      await post('/api/remind', { op: 'off', group: phone.group, device: phone.device });
+      phone.push = false; phone.group = ''; phone.nopush = true; savePhone(); render(); toast('Notifications are off for this phone.');
+      (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe();
+    } catch { if (phone.push) toast("Couldn't reach the server, so notifications are still on. Try again when you're online."); }
+  },
+  pushtest: async () => {
+    const go = async () => post('/api/remind', { op: 'test', group: phone.group, device: phone.device });
+    try { try { await go(); } catch (e) { if (e.message !== 'gone') throw e; (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); await enroll(); await go(); } toast('Test sent. It should show up in a few seconds.'); } catch { toast("The test didn't go through. Check your connection and try again."); }
+  },
   followon: async () => {
     const k = kid(); put('follows', k.id, { view: C.newCode(), key: C.newCode(), accidents: false, cheers: true, del: false });
     followNote = 'Setting up the link…'; render(); await hosting(); render(true);
@@ -370,7 +440,7 @@ const acts = {
   toot: whistle, wash, ridelog: (d) => { $('#ride').close(); log(d.k); },
   csv: () => download(`${kid().name.replace(/[^\p{L}\p{N}]+/gu, '-')}-potty-log.csv`, '\ufeff' + C.csv(evs()), 'text/csv'),
   backup: () => download('potty-express-backup.json', JSON.stringify(state), 'application/json'),
-  shareon: () => { phone.share = C.newCode(); phone.pushed = false; phone.seen = ''; savePhone(); render(); sync(); },
+  shareon: () => { phone.share = C.newCode(); phone.pushed = false; phone.seen = ''; savePhone(); render(); sync(); sendDues(); },
   sharelink: () => sendLink(`Join ${kid().name}'s potty log`, `${location.origin}/#join=${phone.share}`),
   sync: () => sync(true),
   shareleave: () => { if (confirm('Stop syncing on this phone? The log stays here, and other phones keep sharing.')) unshare(); render(); },
@@ -412,6 +482,7 @@ document.addEventListener('change', async (ev) => {
   const el = ev.target, c = el.dataset.change;
   if (el.name === 'kind' && el.form?.dataset.form === 'event') el.form.dataset.kind = el.value;
   if (c === 'interval') put('kids', kid().id, { interval: +el.value });
+  if (c === 'wake' || c === 'bed') { put('kids', kid().id, { [c]: +el.value }); el.blur(); render(); }
   if (c === 'sound') { phone.sound = el.checked; savePhone(); if (el.checked) whistle(); }
   if (c === 'fopt') { put('follows', kid().id, { [el.dataset.k]: el.checked }); followNote = ''; }
   if (c === 'ready') { const i = +el.dataset.i, r = new Set(kid().ready); el.checked ? r.add(i) : r.delete(i); put('kids', kid().id, { ready: [...r] }); }
@@ -427,14 +498,14 @@ $('#sheet').addEventListener('cancel', (e) => { if (!kid()) e.preventDefault(); 
 $('#ride').addEventListener('close', () => clearInterval(washTimer));
 
 /* ---------- sharing ---------- */
-async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+async function post(url, body, keepalive = false) {
+  const r = await fetch(url, { method: 'POST', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || 'server'), { status: r.status });
   return data;
 }
 const api = (body) => post('/api/sync', { code: phone.share, device: phone.device, ...body });
-const unshare = () => { phone.share = ''; phone.seen = ''; phone.pushed = false; syncNote = ''; savePhone(); };
+const unshare = () => { phone.share = ''; phone.seen = ''; phone.pushed = false; syncNote = ''; savePhone(); sendDues(); };
 let syncTimer, busy = false, synced = false;
 function syncSoon() { if (phone.share) { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); } }
 async function sync(loud) {
@@ -504,7 +575,7 @@ async function join(raw) {
     for (const s of r.states || []) state = C.merge(state, C.clean(s));
     write(KEY, state); phone.pushed = false; phone.seen = r.tag; savePhone();
     if (kid()) closeSheet();
-    render(); toast("You're on board. This phone now shares the family log."); sync();
+    render(); toast("You're on board. This phone now shares the family log."); sync(); sendDues();
   } catch (e) { phone.share = old; toast({ not_found: 'No family log uses that code. Check it and try again.', closed: 'That family log was closed. Ask for a new link.' }[e.message] || 'Could not connect. Check your internet and try again.'); }
 }
 function joinFromLink() {
@@ -527,11 +598,15 @@ setInterval(() => {
   shownMin = Math.floor(now / 10e3);
   const b = $('#board'); if (b && !b.contains(document.activeElement)) b.innerHTML = board();
 }, 1000);
-const refresh = async () => { await sync(); await hosting(); };
+const refresh = async () => {
+  await sync(); await hosting();
+  if (phone.push && canPush && Notification.permission !== 'granted') { phone.push = false; savePhone(); render(true); }
+  if (!phone.share || synced) await sendDues();
+};
 setInterval(() => { if (!document.hidden) refresh(); }, 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (kid()) render(true); refresh(); } });
 addEventListener('online', refresh);
 
 render(); joinFromLink(); refresh();
 navigator.storage?.persist?.().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});

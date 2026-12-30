@@ -156,3 +156,8 @@ form[data-kind=try] :is(.f-went, .f-stool, .f-ctx), form[data-kind=dry] :is(.f-w
 .sent { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; } .sent svg { width: 70px; } .sent p { flex: 1; min-width: 200px; margin: 0; }
 .badges.small li { min-height: 52px; } .follow .ticket { margin-top: 0; } .stopped svg { width: 150px; }
 #note { margin-top: 20px; }
+
+/* notifications */
+.ask { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; } .ask button { min-height: 44px; font-weight: 700; font-size: 16px; text-decoration: underline; text-underline-offset: 3px; } .ask button + button { color: var(--soft); font-weight: 500; }
+.hours { display: flex; align-items: center; gap: 8px; } .hours select { padding: 8px 6px; } .how { padding-left: 22px; } .how li { margin-bottom: 8px; }
+.btn + .fine { margin-top: 10px; }
